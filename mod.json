@@ -1,0 +1,11 @@
+{
+	"geode": "6.0.0-beta.3",
+	"gd": {
+		"win": "2.2091"
+	},
+	"id": "fredevc.autobuild-extended",
+	"name": "Auto Build Extended",
+	"version": "v0.1.0",
+	"developer": "fredevc",
+	"description": "Extends Geometry Dash's Auto build system to decorate layouts automatically using templates."
+}
