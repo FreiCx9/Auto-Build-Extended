@@ -1,11 +1,15 @@
 #include "AutoBuildPopup.hpp"
+#include "core/LayoutRecognizer.hpp"
+#include "gd/LayoutReader.hpp"
 
 using namespace geode::prelude;
 
-bool AutoBuildPopup::init() {
+bool AutoBuildPopup::init(LevelEditorLayer* editorLayer) {
     if (!Popup::init(255.f, 210.f)) {
         return false;
     }
+
+    m_editorLayer = editorLayer;
 
     this->setID("main-popup"_spr);
     this->setTitle("Auto Build Extended");
@@ -32,36 +36,32 @@ bool AutoBuildPopup::init() {
 
     auto* decorateBtn = this->createActionButton(
         "Decorate Layout",
-        "GJ_button_01.png",
         menu_selector(AutoBuildPopup::onDecorateLayout)
     );
     decorateBtn->setID("decorate-layout-button"_spr);
 
     auto* smartBlocksBtn = this->createActionButton(
         "Place Smart Blocks",
-        "GJ_button_01.png",
         menu_selector(AutoBuildPopup::onPlaceSmartBlocks)
     );
     smartBlocksBtn->setID("place-smart-blocks-button"_spr);
 
     auto* templateBaseBtn = this->createActionButton(
         "Paste Template Base",
-        "GJ_button_01.png",
         menu_selector(AutoBuildPopup::onPasteTemplateBase)
     );
     templateBaseBtn->setID("paste-template-base-button"_spr);
 
-    auto* openNativeABtn = this->createActionButton(
+    auto* nativeBtn = this->createActionButton(
         "Open Native Auto Build",
-        "GJ_button_01.png",
         menu_selector(AutoBuildPopup::onOpenNativeAutoBuild)
     );
-    openNativeABtn->setID("open-native-auto-build-button"_spr);
+    nativeBtn->setID("open-native-auto-build-button"_spr);
 
     menu->addChild(decorateBtn);
     menu->addChild(smartBlocksBtn);
     menu->addChild(templateBaseBtn);
-    menu->addChild(openNativeABtn);
+    menu->addChild(nativeBtn);
     menu->updateLayout();
 
     m_mainLayer->addChildAtPosition(menu, Anchor::Center, panelOffset);
@@ -70,20 +70,36 @@ bool AutoBuildPopup::init() {
 
 CCMenuItemSpriteExtra* AutoBuildPopup::createActionButton(
     char const* text,
-    char const* background,
     SEL_MenuHandler callback
 ) {
-    auto* sprite = ButtonSprite::create(text, 195, true, "goldFont.fnt", background, 0.f, 1.f);
+    auto* sprite = ButtonSprite::create(text, 195, true, "goldFont.fnt", "GJ_button_01.png", 0.f, 1.f);
     sprite->setScale(0.8f);
     return CCMenuItemSpriteExtra::create(sprite, this, callback);
 }
 
+void AutoBuildPopup::previewLayout(char const* actionName) {
+    auto const read = autobuild::gd::readEditorLayout(m_editorLayer);
+    if (read.isPlaytestActive) {
+        Notification::create("Stop playtest first", NotificationIcon::Warning)->show();
+        return;
+    }
+
+    auto const stats = autobuild::core::recognizeLayout(read.objects).stats;
+    Notification::create(
+        fmt::format(
+            "{}: {} blocks, {} 1x1, {} 2x1 ({} skipped)",
+            actionName, stats.block1x1Count, stats.slope1x1Count, stats.slope2x1Count, read.skippedObjects + stats.skippedObjects
+        ),
+        NotificationIcon::Info
+    )->show();
+}
+
 void AutoBuildPopup::onDecorateLayout(CCObject*) {
-    Notification::create("Decorate Layout", NotificationIcon::Info)->show();
+    this->previewLayout("Decorate Layout");
 }
 
 void AutoBuildPopup::onPlaceSmartBlocks(CCObject*) {
-    Notification::create("Place Smart Blocks", NotificationIcon::Info)->show();
+    this->previewLayout("Place Smart Blocks");
 }
 
 void AutoBuildPopup::onPasteTemplateBase(CCObject*) {
@@ -91,12 +107,14 @@ void AutoBuildPopup::onPasteTemplateBase(CCObject*) {
 }
 
 void AutoBuildPopup::onOpenNativeAutoBuild(CCObject*) {
-    Notification::create("Open Native Auto Build", NotificationIcon::Info)->show();
+    if (auto* layer = SetupSmartBlockLayer::create(nullptr, CCArray::create())) {
+        layer->show();
+    }
 }
 
-AutoBuildPopup* AutoBuildPopup::create() {
+AutoBuildPopup* AutoBuildPopup::create(LevelEditorLayer* editorLayer) {
     auto* ret = new AutoBuildPopup();
-    if (ret->init()) {
+    if (ret->init(editorLayer)) {
         ret->autorelease();
         return ret;
     }

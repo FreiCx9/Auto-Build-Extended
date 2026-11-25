@@ -38,7 +38,7 @@ class $modify(AutoBuildEditorUI, EditorUI) {
     }
 
     void onAutoBuildExtended(CCObject*) {
-        if (auto* popup = AutoBuildPopup::create()) {
+        if (auto* popup = AutoBuildPopup::create(this->m_editorLayer)) {
             popup->show();
         }
     }

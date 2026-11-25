@@ -4,13 +4,15 @@
 
 class AutoBuildPopup final : public geode::Popup {
 protected:
-    bool init() override;
+    geode::Ref<LevelEditorLayer> m_editorLayer;
+
+    bool init(LevelEditorLayer* editorLayer);
 
     CCMenuItemSpriteExtra* createActionButton(
         char const* text,
-        char const* background,
         cocos2d::SEL_MenuHandler callback
     );
+    void previewLayout(char const* actionName);
 
     void onDecorateLayout(cocos2d::CCObject*);
     void onPlaceSmartBlocks(cocos2d::CCObject*);
@@ -18,5 +20,5 @@ protected:
     void onOpenNativeAutoBuild(cocos2d::CCObject*);
 
 public:
-    static AutoBuildPopup* create();
+    static AutoBuildPopup* create(LevelEditorLayer* editorLayer);
 };
