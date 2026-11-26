@@ -12,7 +12,7 @@ using core::RawObjectKind;
 namespace {
 
 RawObjectKind classifyObject(GameObject const* obj) noexcept {
-    if (obj->m_classType == GameObjectClassType::Smart || obj->m_isTrigger) {
+    if (obj->m_isTrigger) {
         return RawObjectKind::Other;
     }
 
@@ -26,6 +26,28 @@ RawObjectKind classifyObject(GameObject const* obj) noexcept {
     default:
         return RawObjectKind::Other;
     }
+}
+
+core::RawLayoutObject readRawObject(GameObject* obj, RawObjectKind kind) noexcept {
+    auto const pos = obj->getPosition();
+
+    core::RawLayoutObject item;
+    item.objectID = obj->m_objectID;
+    item.kind = kind;
+    item.isNoTouch = obj->m_isNoTouch;
+    item.x = pos.x;
+    item.y = pos.y;
+    item.width = obj->m_width;
+    item.height = obj->m_height;
+    item.rotationX = obj->getRotationX();
+    item.rotationY = obj->getRotationY();
+    item.skewX = obj->getSkewX();
+    item.skewY = obj->getSkewY();
+    item.scaleX = obj->getRScaleX();
+    item.scaleY = obj->getRScaleY();
+    item.flipX = obj->m_isFlipX;
+    item.flipY = obj->m_isFlipY;
+    return item;
 }
 
 }
@@ -47,30 +69,19 @@ EditorLayoutReadResult readEditorLayout(LevelEditorLayer const* editorLayer) {
             continue;
         }
 
+        if (obj->m_classType == GameObjectClassType::Smart) {
+            result.existingSmartObjects.push_back(readRawObject(obj, RawObjectKind::Other));
+            ++result.skippedObjects;
+            continue;
+        }
+
         auto const kind = classifyObject(obj);
         if (obj->m_objectID <= 0 || kind == RawObjectKind::Other || obj->m_isNoTouch) {
             ++result.skippedObjects;
             continue;
         }
 
-        auto const pos = obj->getPosition();
-
-        core::RawLayoutObject item;
-        item.objectID = obj->m_objectID;
-        item.kind = kind;
-        item.x = pos.x;
-        item.y = pos.y;
-        item.width = obj->m_width;
-        item.height = obj->m_height;
-        item.rotationX = obj->getRotationX();
-        item.rotationY = obj->getRotationY();
-        item.skewX = obj->getSkewX();
-        item.skewY = obj->getSkewY();
-        item.scaleX = obj->getRScaleX();
-        item.scaleY = obj->getRScaleY();
-        item.flipX = obj->m_isFlipX;
-        item.flipY = obj->m_isFlipY;
-        result.objects.push_back(item);
+        result.objects.push_back(readRawObject(obj, kind));
     }
 
     return result;

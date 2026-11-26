@@ -11,6 +11,7 @@ namespace autobuild::gd {
 
 struct EditorLayoutReadResult {
     std::vector<autobuild::core::RawLayoutObject> objects;
+    std::vector<autobuild::core::RawLayoutObject> existingSmartObjects;
     std::size_t skippedObjects = 0;
     bool isPlaytestActive = false;
 };

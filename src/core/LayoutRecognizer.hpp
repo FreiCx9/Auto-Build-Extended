@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <span>
+#include <string>
 #include <vector>
 
 namespace autobuild::core {
@@ -59,5 +60,10 @@ struct LayoutRecognitionResult {
 
 [[nodiscard]] bool isSmartBlockID(int objectID) noexcept;
 [[nodiscard]] LayoutRecognitionResult recognizeLayout(std::span<RawLayoutObject const> rawObjects);
+[[nodiscard]] std::vector<RecognizedSmartObject> filterMissingSmartObjects(
+    std::span<RecognizedSmartObject const> required,
+    std::span<RawLayoutObject const> existingRawObjects
+);
+[[nodiscard]] std::string serializeSmartObjects(std::span<RecognizedSmartObject const> objects);
 
 }
