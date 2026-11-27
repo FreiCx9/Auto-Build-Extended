@@ -12,7 +12,6 @@ protected:
         char const* text,
         cocos2d::SEL_MenuHandler callback
     );
-    void previewLayout(char const* actionName);
 
     void onDecorateLayout(cocos2d::CCObject*);
     void onPlaceSmartBlocks(cocos2d::CCObject*);

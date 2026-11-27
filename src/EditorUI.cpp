@@ -29,7 +29,6 @@ class $modify(AutoBuildEditorUI, EditorUI) {
             this,
             menu_selector(AutoBuildEditorUI::onAutoBuildExtended)
         );
-        
         button->setID("open-popup-button"_spr);
 
         menu->addChild(button);

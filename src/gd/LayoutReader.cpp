@@ -2,6 +2,7 @@
 
 #include <Geode/binding/GameObject.hpp>
 #include <Geode/binding/LevelEditorLayer.hpp>
+#include <Geode/binding/SmartGameObject.hpp>
 #include <Geode/utils/casts.hpp>
 #include <Geode/utils/cocos.hpp>
 
@@ -70,7 +71,10 @@ EditorLayoutReadResult readEditorLayout(LevelEditorLayer const* editorLayer) {
         }
 
         if (obj->m_classType == GameObjectClassType::Smart) {
-            result.existingSmartObjects.push_back(readRawObject(obj, RawObjectKind::Other));
+            if (auto* smartObj = geode::cast::typeinfo_cast<SmartGameObject*>(obj)) {
+                result.existingSmartObjects.push_back(readRawObject(obj, RawObjectKind::Other));
+                result.existingSmartNodes.push_back(smartObj);
+            }
             ++result.skippedObjects;
             continue;
         }

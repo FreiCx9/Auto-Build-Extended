@@ -6,12 +6,14 @@
 #include <vector>
 
 class LevelEditorLayer;
+class SmartGameObject;
 
 namespace autobuild::gd {
 
 struct EditorLayoutReadResult {
-    std::vector<autobuild::core::RawLayoutObject> objects;
-    std::vector<autobuild::core::RawLayoutObject> existingSmartObjects;
+    std::vector<core::RawLayoutObject> objects;
+    std::vector<core::RawLayoutObject> existingSmartObjects;
+    std::vector<SmartGameObject*> existingSmartNodes;
     std::size_t skippedObjects = 0;
     bool isPlaytestActive = false;
 };

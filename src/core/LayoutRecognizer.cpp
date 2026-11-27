@@ -125,6 +125,17 @@ RecognizedSmartObject canonicalSmartObject(
     return out;
 }
 
+std::optional<RecognizedSmartObject> normalizeSmartObject(RawLayoutObject const& raw) noexcept {
+    if (!isSmartBlockID(raw.objectID)) {
+        return std::nullopt;
+    }
+    auto const rot = snapValidRotation(raw);
+    if (!rot) {
+        return std::nullopt;
+    }
+    return canonicalSmartObject(raw, raw.objectID, *rot);
+}
+
 std::optional<RecognizedSmartObject> recognizeLayoutObject(RawLayoutObject const& raw) noexcept {
     if (raw.objectID <= 0 ||
         isSmartBlockID(raw.objectID) ||
@@ -210,6 +221,26 @@ LayoutRecognitionResult recognizeLayout(std::span<RawLayoutObject const> rawObje
     return result;
 }
 
+std::optional<std::size_t> findRecognizedSmartObjectIndex(
+    std::span<RecognizedSmartObject const> sortedRequired,
+    RawLayoutObject const& existingRawObject
+) {
+    auto const normalized = normalizeSmartObject(existingRawObject);
+    if (!normalized) {
+        return std::nullopt;
+    }
+    auto const it = std::lower_bound(
+        sortedRequired.begin(),
+        sortedRequired.end(),
+        *normalized,
+        lessSmartObject
+    );
+    if (it == sortedRequired.end() || lessSmartObject(*normalized, *it)) {
+        return std::nullopt;
+    }
+    return static_cast<std::size_t>(std::distance(sortedRequired.begin(), it));
+}
+
 std::vector<RecognizedSmartObject> filterMissingSmartObjects(
     std::span<RecognizedSmartObject const> required,
     std::span<RawLayoutObject const> existingRawObjects
@@ -218,14 +249,9 @@ std::vector<RecognizedSmartObject> filterMissingSmartObjects(
     existing.reserve(existingRawObjects.size());
 
     for (auto const& raw : existingRawObjects) {
-        if (!isSmartBlockID(raw.objectID)) {
-            continue;
+        if (auto const normalized = normalizeSmartObject(raw)) {
+            existing.push_back(*normalized);
         }
-        auto const rot = snapValidRotation(raw);
-        if (!rot) {
-            continue;
-        }
-        existing.push_back(canonicalSmartObject(raw, raw.objectID, *rot));
     }
 
     std::sort(existing.begin(), existing.end(), lessSmartObject);

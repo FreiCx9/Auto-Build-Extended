@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -60,6 +61,10 @@ struct LayoutRecognitionResult {
 
 [[nodiscard]] bool isSmartBlockID(int objectID) noexcept;
 [[nodiscard]] LayoutRecognitionResult recognizeLayout(std::span<RawLayoutObject const> rawObjects);
+[[nodiscard]] std::optional<std::size_t> findRecognizedSmartObjectIndex(
+    std::span<RecognizedSmartObject const> sortedRequired,
+    RawLayoutObject const& existingRawObject
+);
 [[nodiscard]] std::vector<RecognizedSmartObject> filterMissingSmartObjects(
     std::span<RecognizedSmartObject const> required,
     std::span<RawLayoutObject const> existingRawObjects
