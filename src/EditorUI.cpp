@@ -33,6 +33,7 @@ class $modify(AutoBuildEditorUI, EditorUI) {
 
         menu->addChild(button);
         menu->updateLayout();
+        this->m_uiItems->addObject(button);
         return true;
     }
 
