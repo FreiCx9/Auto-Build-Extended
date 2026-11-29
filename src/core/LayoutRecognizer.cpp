@@ -56,17 +56,8 @@ int computeSlopeDirection(int rot, bool flipX, bool flipY) noexcept {
     return 7;
 }
 
-Orientation slope1x1Orientation(int rot, bool flipX, bool flipY) noexcept {
-    constexpr std::array<Orientation, 8> kTable{{
-        {0, false, false},
-        {270, false, false},
-        {90, false, false},
-        {180, false, false},
-        {90, false, false},
-        {270, false, false},
-        {180, false, false},
-        {0, false, false},
-    }};
+int slope1x1Rotation(int rot, bool flipX, bool flipY) noexcept {
+    constexpr std::array<int, 8> kTable{0, 270, 90, 180, 90, 270, 180, 0};
     return kTable[static_cast<std::size_t>(computeSlopeDirection(rot, flipX, flipY))];
 }
 
@@ -112,10 +103,7 @@ RecognizedSmartObject canonicalSmartObject(
     out.worldY = raw.y;
 
     if (smartObjectID == 2896) {
-        auto const orient = slope1x1Orientation(rot, raw.flipX, raw.flipY);
-        out.rotationDegrees = orient.rot;
-        out.flipX = orient.flipX;
-        out.flipY = orient.flipY;
+        out.rotationDegrees = slope1x1Rotation(rot, raw.flipX, raw.flipY);
     } else if (smartObjectID == 2897) {
         auto const orient = slope2x1Orientation(rot, raw.flipX, raw.flipY);
         out.rotationDegrees = orient.rot;
@@ -181,6 +169,10 @@ bool lessSmartObject(RecognizedSmartObject const& a, RecognizedSmartObject const
     return smartObjectKey(a) < smartObjectKey(b);
 }
 
+bool equalSmartObject(RecognizedSmartObject const& a, RecognizedSmartObject const& b) noexcept {
+    return smartObjectKey(a) == smartObjectKey(b);
+}
+
 }
 
 bool isSmartBlockID(int objectID) noexcept {
@@ -189,29 +181,23 @@ bool isSmartBlockID(int objectID) noexcept {
 
 LayoutRecognitionResult recognizeLayout(std::span<RawLayoutObject const> rawObjects) {
     LayoutRecognitionResult result;
-
-    std::vector<RecognizedSmartObject> candidates;
-    candidates.reserve(rawObjects.size());
+    result.objects.reserve(rawObjects.size());
 
     for (auto const& raw : rawObjects) {
         if (auto const out = recognizeLayoutObject(raw)) {
-            candidates.push_back(*out);
+            result.objects.push_back(*out);
         } else {
             ++result.stats.skippedObjects;
         }
     }
 
-    std::sort(candidates.begin(), candidates.end(), lessSmartObject);
+    std::sort(result.objects.begin(), result.objects.end(), lessSmartObject);
+    auto const uniqueEnd = std::unique(result.objects.begin(), result.objects.end(), equalSmartObject);
+    result.stats.skippedObjects += static_cast<std::size_t>(std::distance(uniqueEnd, result.objects.end()));
+    result.objects.erase(uniqueEnd, result.objects.end());
 
-    result.objects.reserve(candidates.size());
-    for (auto const& cand : candidates) {
-        if (!result.objects.empty() && smartObjectKey(cand) == smartObjectKey(result.objects.back())) {
-            ++result.stats.skippedObjects;
-            continue;
-        }
-
-        result.objects.push_back(cand);
-        switch (cand.smartObjectID) {
+    for (auto const& obj : result.objects) {
+        switch (obj.smartObjectID) {
         case 2895: ++result.stats.block1x1Count; break;
         case 2896: ++result.stats.slope1x1Count; break;
         case 2897: ++result.stats.slope2x1Count; break;
@@ -221,7 +207,7 @@ LayoutRecognitionResult recognizeLayout(std::span<RawLayoutObject const> rawObje
     return result;
 }
 
-std::optional<std::size_t> findRecognizedSmartObjectIndex(
+std::optional<std::size_t> findSmartObjectIndex(
     std::span<RecognizedSmartObject const> sortedRequired,
     RawLayoutObject const& existingRawObject
 ) {

@@ -58,10 +58,6 @@ EditorLayoutReadResult readEditorLayout(LevelEditorLayer const* editorLayer) {
     if (!editorLayer || !editorLayer->m_objects) {
         return result;
     }
-    if (editorLayer->m_playbackMode != PlaybackMode::Not) {
-        result.isPlaytestActive = true;
-        return result;
-    }
 
     result.objects.reserve(editorLayer->m_objects->count());
     for (auto* objPtr : geode::cocos::CCArrayExt<cocos2d::CCObject*, false>(editorLayer->m_objects)) {

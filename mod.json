@@ -3,12 +3,17 @@
 	"gd": {
 		"win": "2.2091"
 	},
-	"id": "fredevc.autobuild-extended",
+	"id": "freicx9.autobuild-extended",
 	"name": "Auto Build Extended",
 	"version": "v0.1.0",
-	"developer": "fredevc",
+	"developer": "FreiCx9",
 	"description": "Extends Geometry Dash's Auto build system to decorate layouts automatically using templates.",
 	"dependencies": {
 		"geode.node-ids": ">=1.24.0"
+	},
+	"resources": {
+		"files": [
+			"resources/template-base.txt"
+		]
 	}
 }

@@ -199,6 +199,9 @@ DecorateLayoutResult decorateEditorLayout(LevelEditorLayer* editorLayer) {
     if (!editorUI) {
         return {};
     }
+    if (editorLayer->m_playbackMode != PlaybackMode::Not) {
+        return {.status = DecorateStatus::PlaytestActive};
+    }
 
     auto* smartTemplate = GameLevelManager::get()->m_smartTemplate;
     if (!smartTemplate || !smartTemplate->m_prefabArrays || smartTemplate->m_prefabArrays->count() == 0) {
@@ -206,9 +209,6 @@ DecorateLayoutResult decorateEditorLayout(LevelEditorLayer* editorLayer) {
     }
 
     auto const read = readEditorLayout(editorLayer);
-    if (read.isPlaytestActive) {
-        return {.status = DecorateStatus::PlaytestActive};
-    }
 
     auto const recognized = core::recognizeLayout(read.objects);
     if (recognized.objects.empty()) {
@@ -217,7 +217,7 @@ DecorateLayoutResult decorateEditorLayout(LevelEditorLayer* editorLayer) {
 
     std::vector<SmartGameObject*> matchedExisting(recognized.objects.size(), nullptr);
     for (std::size_t i = 0; i < read.existingSmartObjects.size(); ++i) {
-        auto const matchIndex = core::findRecognizedSmartObjectIndex(
+        auto const matchIndex = core::findSmartObjectIndex(
             recognized.objects,
             read.existingSmartObjects[i]
         );
@@ -253,8 +253,7 @@ DecorateLayoutResult decorateEditorLayout(LevelEditorLayer* editorLayer) {
     geode::Ref<cocos2d::CCArray> tempSmartObjects;
 
     if (!missing.empty()) {
-        auto const saveString = core::serializeSmartObjects(missing);
-        auto* pasted = editorUI->pasteObjects(saveString, false, true);
+        auto* pasted = editorUI->pasteObjects(core::serializeSmartObjects(missing), false, true);
         if (!pasted) {
             return {.status = DecorateStatus::PasteBlocked};
         }

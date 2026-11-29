@@ -61,7 +61,7 @@ struct LayoutRecognitionResult {
 
 [[nodiscard]] bool isSmartBlockID(int objectID) noexcept;
 [[nodiscard]] LayoutRecognitionResult recognizeLayout(std::span<RawLayoutObject const> rawObjects);
-[[nodiscard]] std::optional<std::size_t> findRecognizedSmartObjectIndex(
+[[nodiscard]] std::optional<std::size_t> findSmartObjectIndex(
     std::span<RecognizedSmartObject const> sortedRequired,
     RawLayoutObject const& existingRawObject
 );

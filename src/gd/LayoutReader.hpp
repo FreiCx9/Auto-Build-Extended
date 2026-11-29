@@ -15,7 +15,6 @@ struct EditorLayoutReadResult {
     std::vector<core::RawLayoutObject> existingSmartObjects;
     std::vector<SmartGameObject*> existingSmartNodes;
     std::size_t skippedObjects = 0;
-    bool isPlaytestActive = false;
 };
 
 [[nodiscard]] EditorLayoutReadResult readEditorLayout(LevelEditorLayer const* editorLayer);

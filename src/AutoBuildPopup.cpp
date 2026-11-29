@@ -30,8 +30,6 @@ bool AutoBuildPopup::init(LevelEditorLayer* editorLayer) {
     menu->setLayout(
         SimpleColumnLayout::create()
             ->setGap(7.f)
-            ->setMainAxisAlignment(MainAxisAlignment::Center)
-            ->setMainAxisDirection(AxisDirection::TopToBottom)
     );
 
     auto* decorateBtn = this->createActionButton(
@@ -166,7 +164,7 @@ void AutoBuildPopup::onPlaceSmartBlocks(CCObject*) {
                     stats.block1x1Count,
                     stats.slope1x1Count,
                     stats.slope2x1Count,
-                    result.skippedObjects
+                    stats.skippedObjects
                 ),
                 NotificationIcon::Info
             )->show();
@@ -180,7 +178,36 @@ void AutoBuildPopup::onPlaceSmartBlocks(CCObject*) {
 }
 
 void AutoBuildPopup::onPasteTemplateBase(CCObject*) {
-    Notification::create("Paste Template Base", NotificationIcon::Info)->show();
+    auto const result = autobuild::gd::pasteTemplateBase(m_editorLayer);
+    using autobuild::gd::PasteTemplateStatus;
+
+    switch (result.status) {
+    case PasteTemplateStatus::PlaytestActive:
+        Notification::create("Stop playtest first", NotificationIcon::Warning)->show();
+        return;
+    case PasteTemplateStatus::ResourceLoadFailed:
+        Notification::create("Could not load template base", NotificationIcon::Error)->show();
+        return;
+    case PasteTemplateStatus::NoObjectsPlaced:
+        Notification::create("Could not paste template base", NotificationIcon::Warning)->show();
+        return;
+    case PasteTemplateStatus::Partial:
+        Notification::create(
+            fmt::format("Pasted only {} of {} smart blocks", result.createdObjects, result.expectedObjects),
+            NotificationIcon::Warning
+        )->show();
+        return;
+    case PasteTemplateStatus::Pasted:
+        Notification::create(
+            fmt::format("Pasted template base ({} smart blocks)", result.createdObjects),
+            NotificationIcon::Info
+        )->show();
+        this->onClose(nullptr);
+        return;
+    case PasteTemplateStatus::PasteBlocked:
+    case PasteTemplateStatus::Unavailable:
+        return;
+    }
 }
 
 void AutoBuildPopup::onOpenNativeAutoBuild(CCObject*) {
