@@ -10,7 +10,7 @@ namespace autobuild::core {
 
 inline constexpr float kLevelStringGroundYOffset = 90.f;
 
-[[nodiscard]] constexpr float worldYToSaveY(float worldY) noexcept {
+constexpr float worldYToSaveY(float worldY) {
     return worldY - kLevelStringGroundYOffset;
 }
 
@@ -59,16 +59,20 @@ struct LayoutRecognitionResult {
     LayoutRecognitionStats stats{};
 };
 
-[[nodiscard]] bool isSmartBlockID(int objectID) noexcept;
-[[nodiscard]] LayoutRecognitionResult recognizeLayout(std::span<RawLayoutObject const> rawObjects);
-[[nodiscard]] std::optional<std::size_t> findSmartObjectIndex(
-    std::span<RecognizedSmartObject const> sortedRequired,
-    RawLayoutObject const& existingRawObject
+bool isSmartBlockID(int objectID);
+LayoutRecognitionResult recognizeLayout(std::span<const RawLayoutObject> rawObjects);
+std::optional<std::size_t> findSmartObjectIndex(
+    std::span<const RecognizedSmartObject> sortedRequired,
+    const RawLayoutObject& existingRawObject
 );
-[[nodiscard]] std::vector<RecognizedSmartObject> filterMissingSmartObjects(
-    std::span<RecognizedSmartObject const> required,
-    std::span<RawLayoutObject const> existingRawObjects
+std::vector<RecognizedSmartObject> filterMissingSmartObjects(
+    std::span<const RecognizedSmartObject> required,
+    std::span<const RawLayoutObject> existingRawObjects,
+    std::span<const RecognizedSmartObject> excluded = {}
 );
-[[nodiscard]] std::string serializeSmartObjects(std::span<RecognizedSmartObject const> objects);
+std::string serializeSmartObjects(
+    std::span<const RecognizedSmartObject> objects,
+    bool referenceOnly = false
+);
 
 }

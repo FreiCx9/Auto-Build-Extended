@@ -8,20 +8,20 @@
 #include <Geode/utils/file.hpp>
 #include <cocos2d.h>
 
+#include <algorithm>
 #include <utility>
+
+using namespace geode::prelude;
 
 namespace autobuild::gd {
 
 namespace {
 
-// for now
-constexpr std::size_t kTemplateBaseCount = 162;
-
 // even an empty paste adds an undo entry and clears redo
 void restoreUndoHistory(
     LevelEditorLayer* editorLayer,
-    cocos2d::CCArray* priorUndo,
-    cocos2d::CCArray* priorRedo
+    CCArray* priorUndo,
+    CCArray* priorRedo
 ) {
     editorLayer->m_undoObjects->removeAllObjects();
     editorLayer->m_undoObjects->addObjectsFromArray(priorUndo);
@@ -40,30 +40,41 @@ PlaceSmartBlocksResult placeSmartBlocks(LevelEditorLayer* editorLayer) {
         return {.status = PlaceSmartStatus::PlaytestActive};
     }
 
-    auto const read = readEditorLayout(editorLayer);
+    auto selectedObjects = Ref(editorUI->getSelectedObjects());
+    const bool hasSelection = selectedObjects && selectedObjects->count() > 0;
+    const auto read = hasSelection
+        ? readLayoutObjects(selectedObjects)
+        : readEditorLayout(editorLayer);
 
-    auto const recognized = core::recognizeLayout(read.objects);
+    const auto recognized = core::recognizeLayout(read.objects);
     if (recognized.objects.empty()) {
         return {.status = PlaceSmartStatus::NoLayoutObjects};
     }
 
-    auto const missing = core::filterMissingSmartObjects(
+    const auto existingContext = hasSelection
+        ? readNearbyLayoutContext(editorLayer, recognized.objects, 0.f)
+        : EditorLayoutReadResult{};
+    const auto& existingSmartObjects = hasSelection
+        ? existingContext.existingSmartObjects
+        : read.existingSmartObjects;
+
+    const auto missing = core::filterMissingSmartObjects(
         recognized.objects,
-        read.existingSmartObjects
+        existingSmartObjects
     );
     if (missing.empty()) {
         return {.status = PlaceSmartStatus::AllAlreadyExist};
     }
 
-    auto priorUndo = geode::Ref(editorLayer->m_undoObjects->shallowCopy());
-    auto priorRedo = geode::Ref(editorLayer->m_redoObjects->shallowCopy());
+    auto priorUndo = Ref(editorLayer->m_undoObjects->shallowCopy());
+    auto priorRedo = Ref(editorLayer->m_redoObjects->shallowCopy());
 
     auto* pasted = editorUI->pasteObjects(core::serializeSmartObjects(missing), false, false);
     if (!pasted) {
         return {.status = PlaceSmartStatus::PasteBlocked};
     }
 
-    auto const createdCount = static_cast<std::size_t>(pasted->count());
+    const auto createdCount = static_cast<std::size_t>(pasted->count());
     if (createdCount == 0) {
         restoreUndoHistory(editorLayer, priorUndo, priorRedo);
         editorUI->updateButtons();
@@ -102,45 +113,46 @@ PasteTemplateBaseResult pasteTemplateBase(LevelEditorLayer* editorLayer) {
         return {.status = PasteTemplateStatus::PlaytestActive};
     }
 
-    auto saveString = geode::utils::file::readString(
-        geode::Mod::get()->getResourcesDir() / "template-base.txt"
+    auto saveString = file::readString(
+        Mod::get()->getResourcesDir() / "template-base.txt"
     ).unwrapOrDefault();
-    if (saveString.empty()) {
+    const auto expectedCount = static_cast<std::size_t>(std::ranges::count(saveString, ';'));
+    if (saveString.empty() || expectedCount == 0) {
         return {.status = PasteTemplateStatus::ResourceLoadFailed};
     }
 
-    auto priorUndo = geode::Ref(editorLayer->m_undoObjects->shallowCopy());
-    auto priorRedo = geode::Ref(editorLayer->m_redoObjects->shallowCopy());
+    auto priorUndo = Ref(editorLayer->m_undoObjects->shallowCopy());
+    auto priorRedo = Ref(editorLayer->m_redoObjects->shallowCopy());
 
     auto* pasted = editorUI->pasteObjects(std::move(saveString), false, false);
     if (!pasted) {
         return {.status = PasteTemplateStatus::PasteBlocked};
     }
 
-    auto const createdCount = static_cast<std::size_t>(pasted->count());
+    const auto createdCount = static_cast<std::size_t>(pasted->count());
     if (createdCount == 0) {
         restoreUndoHistory(editorLayer, priorUndo, priorRedo);
         editorUI->updateButtons();
         return {.status = PasteTemplateStatus::NoObjectsPlaced};
     }
 
-    auto const winSize = cocos2d::CCDirector::get()->getWinSize();
-    auto const screenCenter = cocos2d::CCPoint{
+    const auto winSize = CCDirector::get()->getWinSize();
+    const auto screenCenter = CCPoint{
         winSize.width * 0.5f,
         (winSize.height + editorUI->m_toolbarHeight) * 0.5f,
     };
-    auto const worldCenter = editorLayer->m_objectLayer->convertToNodeSpace(screenCenter);
+    const auto worldCenter = editorLayer->m_objectLayer->convertToNodeSpace(screenCenter);
     editorUI->repositionObjectsToCenter(pasted, editorUI->getGridSnappedPos(worldCenter), false);
 
     editorLayer->m_buildStats.noteAction();
     editorUI->updateButtons();
     editorUI->updateObjectInfoLabel();
 
-    if (createdCount < kTemplateBaseCount) {
+    if (createdCount < expectedCount) {
         return {
             .status = PasteTemplateStatus::Partial,
             .createdObjects = createdCount,
-            .expectedObjects = kTemplateBaseCount,
+            .expectedObjects = expectedCount,
         };
     }
 

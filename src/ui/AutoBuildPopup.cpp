@@ -1,8 +1,24 @@
-#include "AutoBuildPopup.hpp"
+#include "ui/AutoBuildPopup.hpp"
 #include "gd/LayoutDecorator.hpp"
 #include "gd/SmartBlocks.hpp"
 
 using namespace geode::prelude;
+
+namespace {
+
+bool sameObjects(CCArray* a, CCArray* b) {
+    if (!a || !b || a->count() != b->count()) {
+        return false;
+    }
+    for (unsigned int i = 0; i < a->count(); ++i) {
+        if (a->objectAtIndex(i) != b->objectAtIndex(i)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+}
 
 bool AutoBuildPopup::init(LevelEditorLayer* editorLayer) {
     if (!Popup::init(255.f, 210.f)) {
@@ -14,8 +30,8 @@ bool AutoBuildPopup::init(LevelEditorLayer* editorLayer) {
     this->setID("main-popup"_spr);
     this->setTitle("Auto Build Extended");
 
-    CCSize const panelSize{215.f, 152.f};
-    CCPoint const panelOffset{0.f, -15.f};
+    const CCSize panelSize{215.f, 152.f};
+    const CCPoint panelOffset{0.f, -15.f};
 
     auto* panel = NineSlice::create("square02b_001.png");
     panel->setID("actions-bg"_spr);
@@ -67,7 +83,7 @@ bool AutoBuildPopup::init(LevelEditorLayer* editorLayer) {
 }
 
 CCMenuItemSpriteExtra* AutoBuildPopup::createActionButton(
-    char const* text,
+    const char* text,
     SEL_MenuHandler callback
 ) {
     auto* sprite = ButtonSprite::create(text, 195, true, "goldFont.fnt", "GJ_button_01.png", 0.f, 1.f);
@@ -75,8 +91,7 @@ CCMenuItemSpriteExtra* AutoBuildPopup::createActionButton(
     return CCMenuItemSpriteExtra::create(sprite, this, callback);
 }
 
-void AutoBuildPopup::onDecorateLayout(CCObject*) {
-    auto const result = autobuild::gd::decorateEditorLayout(m_editorLayer);
+void AutoBuildPopup::handleDecorateResult(const autobuild::gd::DecorateLayoutResult& result) {
     using autobuild::gd::DecorateStatus;
 
     switch (result.status) {
@@ -96,13 +111,13 @@ void AutoBuildPopup::onDecorateLayout(CCObject*) {
         Notification::create("No decoration generated", NotificationIcon::Warning)->show();
         return;
     case DecorateStatus::AlreadyDecorated:
-        Notification::create("Layout is already decorated", NotificationIcon::Info)->show();
+        Notification::create("No new decoration added", NotificationIcon::Info)->show();
         return;
     case DecorateStatus::Decorated:
         if (result.duplicateObjectsSkipped > 0) {
             Notification::create(
                 fmt::format(
-                    "Decorated layout with {} objects ({} duplicates skipped)",
+                    "Added {} decoration objects ({} duplicates skipped)",
                     result.createdObjects,
                     result.duplicateObjectsSkipped
                 ),
@@ -110,20 +125,68 @@ void AutoBuildPopup::onDecorateLayout(CCObject*) {
             )->show();
         } else {
             Notification::create(
-                fmt::format("Decorated layout with {} objects", result.createdObjects),
+                fmt::format("Added {} decoration objects", result.createdObjects),
                 NotificationIcon::Info
             )->show();
         }
         this->onClose(nullptr);
         return;
+    case DecorateStatus::ConfirmationRequired:
     case DecorateStatus::PasteBlocked:
     case DecorateStatus::Unavailable:
         return;
     }
 }
 
+void AutoBuildPopup::onDecorateLayout(CCObject*) {
+    const auto result = autobuild::gd::decorateEditorLayout(m_editorLayer);
+    if (result.status != autobuild::gd::DecorateStatus::ConfirmationRequired) {
+        this->handleDecorateResult(result);
+        return;
+    }
+
+    Ref<AutoBuildPopup> self = this;
+    Ref<LevelEditorLayer> expectedEditor = m_editorLayer;
+    Ref<GJSmartTemplate> expectedTemplate = GameLevelManager::get()->m_smartTemplate;
+    Ref<CCArray> expectedSelection =
+        expectedEditor && expectedEditor->m_editorUI
+            ? expectedEditor->m_editorUI->getSelectedObjects()
+            : nullptr;
+
+    createQuickPopup(
+        "Warning!",
+        fmt::format(
+            "You're about to decorate {} blocks.\n\n"
+            "Decorating too many blocks or using complex templates may freeze or crash the game.\n\n"
+            "Save your level before continuing.\n\n"
+            "Proceed at your own risk.",
+            result.recognizedObjects
+        ),
+        "Cancel",
+        "Continue",
+        400.f,
+        [self, expectedEditor, expectedTemplate, expectedSelection](FLAlertLayer*, bool btn2) {
+            if (!btn2 ||
+                !self->getParent() ||
+                !expectedEditor ||
+                LevelEditorLayer::get() != expectedEditor.data() ||
+                !expectedEditor->m_editorUI ||
+                GameLevelManager::get()->m_smartTemplate != expectedTemplate.data() ||
+                !sameObjects(expectedEditor->m_editorUI->getSelectedObjects(), expectedSelection)) {
+                return;
+            }
+            const auto confirmed = autobuild::gd::decorateEditorLayout(expectedEditor, true);
+            if (self->getParent()) {
+                self->handleDecorateResult(confirmed);
+            }
+        },
+        true,
+        true
+    );
+}
+
 void AutoBuildPopup::onPlaceSmartBlocks(CCObject*) {
-    auto const result = autobuild::gd::placeSmartBlocks(m_editorLayer);
+    const auto result = autobuild::gd::placeSmartBlocks(m_editorLayer);
     using autobuild::gd::PlaceSmartStatus;
 
     switch (result.status) {
@@ -156,7 +219,7 @@ void AutoBuildPopup::onPlaceSmartBlocks(CCObject*) {
                 NotificationIcon::Info
             )->show();
         } else {
-            auto const& stats = result.stats;
+            const auto& stats = result.stats;
             Notification::create(
                 fmt::format(
                     "Placed {} smart blocks ({} blocks, {} 1x1, {} 2x1, {} skipped)",
@@ -178,7 +241,7 @@ void AutoBuildPopup::onPlaceSmartBlocks(CCObject*) {
 }
 
 void AutoBuildPopup::onPasteTemplateBase(CCObject*) {
-    auto const result = autobuild::gd::pasteTemplateBase(m_editorLayer);
+    const auto result = autobuild::gd::pasteTemplateBase(m_editorLayer);
     using autobuild::gd::PasteTemplateStatus;
 
     switch (result.status) {

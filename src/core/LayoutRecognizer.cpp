@@ -22,11 +22,11 @@ struct Orientation {
     bool flipY = false;
 };
 
-bool anglesEquivalent(double a, double b) noexcept {
+bool anglesEquivalent(double a, double b) {
     return std::abs(std::remainder(a - b, 360.0)) <= kRotationTolerance;
 }
 
-std::optional<int> snapOrthogonalRotation(float deg) noexcept {
+std::optional<int> snapOrthogonalRotation(float deg) {
     for (int angle : {0, 90, 180, 270}) {
         if (anglesEquivalent(deg, angle)) {
             return angle;
@@ -35,15 +35,15 @@ std::optional<int> snapOrthogonalRotation(float deg) noexcept {
     return std::nullopt;
 }
 
-bool approxSize(float value, float target) noexcept {
+bool approxSize(float value, float target) {
     return std::abs(value - target) <= kSizeTolerance;
 }
 
-int computeSlopeDirection(int rot, bool flipX, bool flipY) noexcept {
-    bool const isVertical = (rot == 90 || rot == 270);
-    bool const swapFlips = (rot == 180 || rot == 270);
-    bool const fx = flipX ^ swapFlips;
-    bool const fy = flipY ^ swapFlips;
+int computeSlopeDirection(int rot, bool flipX, bool flipY) {
+    const bool isVertical = (rot == 90 || rot == 270);
+    const bool swapFlips = (rot == 180 || rot == 270);
+    const bool fx = flipX ^ swapFlips;
+    const bool fy = flipY ^ swapFlips;
     if (!isVertical) {
         if (!fx && !fy) return 0;
         if (!fx && fy) return 1;
@@ -56,12 +56,12 @@ int computeSlopeDirection(int rot, bool flipX, bool flipY) noexcept {
     return 7;
 }
 
-int slope1x1Rotation(int rot, bool flipX, bool flipY) noexcept {
+int slope1x1Rotation(int rot, bool flipX, bool flipY) {
     constexpr std::array<int, 8> kTable{0, 270, 90, 180, 90, 270, 180, 0};
     return kTable[static_cast<std::size_t>(computeSlopeDirection(rot, flipX, flipY))];
 }
 
-Orientation slope2x1Orientation(int rot, bool flipX, bool flipY) noexcept {
+Orientation slope2x1Orientation(int rot, bool flipX, bool flipY) {
     constexpr std::array<Orientation, 8> kTable{{
         {0, false, false},
         {0, false, true},
@@ -75,7 +75,7 @@ Orientation slope2x1Orientation(int rot, bool flipX, bool flipY) noexcept {
     return kTable[static_cast<std::size_t>(computeSlopeDirection(rot, flipX, flipY))];
 }
 
-std::optional<int> snapValidRotation(RawLayoutObject const& raw) noexcept {
+std::optional<int> snapValidRotation(const RawLayoutObject& raw) {
     if (!std::isfinite(raw.x) ||
         !std::isfinite(raw.y) ||
         !(std::abs(raw.skewX) <= kRotationTolerance) ||
@@ -85,7 +85,7 @@ std::optional<int> snapValidRotation(RawLayoutObject const& raw) noexcept {
         return std::nullopt;
     }
 
-    auto const rot = snapOrthogonalRotation(raw.rotationX);
+    const auto rot = snapOrthogonalRotation(raw.rotationX);
     if (!rot || !anglesEquivalent(raw.rotationY, *rot) || !anglesEquivalent(raw.rotationX, raw.rotationY)) {
         return std::nullopt;
     }
@@ -93,10 +93,10 @@ std::optional<int> snapValidRotation(RawLayoutObject const& raw) noexcept {
 }
 
 RecognizedSmartObject canonicalSmartObject(
-    RawLayoutObject const& raw,
+    const RawLayoutObject& raw,
     int smartObjectID,
     int rot
-) noexcept {
+) {
     RecognizedSmartObject out;
     out.smartObjectID = smartObjectID;
     out.worldX = raw.x;
@@ -105,7 +105,7 @@ RecognizedSmartObject canonicalSmartObject(
     if (smartObjectID == 2896) {
         out.rotationDegrees = slope1x1Rotation(rot, raw.flipX, raw.flipY);
     } else if (smartObjectID == 2897) {
-        auto const orient = slope2x1Orientation(rot, raw.flipX, raw.flipY);
+        const auto orient = slope2x1Orientation(rot, raw.flipX, raw.flipY);
         out.rotationDegrees = orient.rot;
         out.flipX = orient.flipX;
         out.flipY = orient.flipY;
@@ -113,18 +113,18 @@ RecognizedSmartObject canonicalSmartObject(
     return out;
 }
 
-std::optional<RecognizedSmartObject> normalizeSmartObject(RawLayoutObject const& raw) noexcept {
+std::optional<RecognizedSmartObject> normalizeSmartObject(const RawLayoutObject& raw) {
     if (!isSmartBlockID(raw.objectID)) {
         return std::nullopt;
     }
-    auto const rot = snapValidRotation(raw);
+    const auto rot = snapValidRotation(raw);
     if (!rot) {
         return std::nullopt;
     }
     return canonicalSmartObject(raw, raw.objectID, *rot);
 }
 
-std::optional<RecognizedSmartObject> recognizeLayoutObject(RawLayoutObject const& raw) noexcept {
+std::optional<RecognizedSmartObject> recognizeLayoutObject(const RawLayoutObject& raw) {
     if (raw.objectID <= 0 ||
         isSmartBlockID(raw.objectID) ||
         (raw.kind != RawObjectKind::Solid && raw.kind != RawObjectKind::Slope) ||
@@ -132,7 +132,7 @@ std::optional<RecognizedSmartObject> recognizeLayoutObject(RawLayoutObject const
         return std::nullopt;
     }
 
-    auto const rot = snapValidRotation(raw);
+    const auto rot = snapValidRotation(raw);
     if (!rot) {
         return std::nullopt;
     }
@@ -154,7 +154,7 @@ std::optional<RecognizedSmartObject> recognizeLayoutObject(RawLayoutObject const
     return canonicalSmartObject(raw, smartObjectID, *rot);
 }
 
-auto smartObjectKey(RecognizedSmartObject const& obj) noexcept {
+auto smartObjectKey(const RecognizedSmartObject& obj) {
     return std::tuple{
         worldYToSaveY(obj.worldY),
         obj.worldX,
@@ -165,26 +165,26 @@ auto smartObjectKey(RecognizedSmartObject const& obj) noexcept {
     };
 }
 
-bool lessSmartObject(RecognizedSmartObject const& a, RecognizedSmartObject const& b) noexcept {
+bool lessSmartObject(const RecognizedSmartObject& a, const RecognizedSmartObject& b) {
     return smartObjectKey(a) < smartObjectKey(b);
 }
 
-bool equalSmartObject(RecognizedSmartObject const& a, RecognizedSmartObject const& b) noexcept {
+bool equalSmartObject(const RecognizedSmartObject& a, const RecognizedSmartObject& b) {
     return smartObjectKey(a) == smartObjectKey(b);
 }
 
 }
 
-bool isSmartBlockID(int objectID) noexcept {
+bool isSmartBlockID(int objectID) {
     return objectID == 2895 || objectID == 2896 || objectID == 2897;
 }
 
-LayoutRecognitionResult recognizeLayout(std::span<RawLayoutObject const> rawObjects) {
+LayoutRecognitionResult recognizeLayout(std::span<const RawLayoutObject> rawObjects) {
     LayoutRecognitionResult result;
     result.objects.reserve(rawObjects.size());
 
-    for (auto const& raw : rawObjects) {
-        if (auto const out = recognizeLayoutObject(raw)) {
+    for (const auto& raw : rawObjects) {
+        if (const auto out = recognizeLayoutObject(raw)) {
             result.objects.push_back(*out);
         } else {
             ++result.stats.skippedObjects;
@@ -192,11 +192,11 @@ LayoutRecognitionResult recognizeLayout(std::span<RawLayoutObject const> rawObje
     }
 
     std::sort(result.objects.begin(), result.objects.end(), lessSmartObject);
-    auto const uniqueEnd = std::unique(result.objects.begin(), result.objects.end(), equalSmartObject);
+    const auto uniqueEnd = std::unique(result.objects.begin(), result.objects.end(), equalSmartObject);
     result.stats.skippedObjects += static_cast<std::size_t>(std::distance(uniqueEnd, result.objects.end()));
     result.objects.erase(uniqueEnd, result.objects.end());
 
-    for (auto const& obj : result.objects) {
+    for (const auto& obj : result.objects) {
         switch (obj.smartObjectID) {
         case 2895: ++result.stats.block1x1Count; break;
         case 2896: ++result.stats.slope1x1Count; break;
@@ -208,14 +208,14 @@ LayoutRecognitionResult recognizeLayout(std::span<RawLayoutObject const> rawObje
 }
 
 std::optional<std::size_t> findSmartObjectIndex(
-    std::span<RecognizedSmartObject const> sortedRequired,
-    RawLayoutObject const& existingRawObject
+    std::span<const RecognizedSmartObject> sortedRequired,
+    const RawLayoutObject& existingRawObject
 ) {
-    auto const normalized = normalizeSmartObject(existingRawObject);
+    const auto normalized = normalizeSmartObject(existingRawObject);
     if (!normalized) {
         return std::nullopt;
     }
-    auto const it = std::lower_bound(
+    const auto it = std::lower_bound(
         sortedRequired.begin(),
         sortedRequired.end(),
         *normalized,
@@ -228,14 +228,16 @@ std::optional<std::size_t> findSmartObjectIndex(
 }
 
 std::vector<RecognizedSmartObject> filterMissingSmartObjects(
-    std::span<RecognizedSmartObject const> required,
-    std::span<RawLayoutObject const> existingRawObjects
+    std::span<const RecognizedSmartObject> required,
+    std::span<const RawLayoutObject> existingRawObjects,
+    std::span<const RecognizedSmartObject> excluded
 ) {
     std::vector<RecognizedSmartObject> existing;
-    existing.reserve(existingRawObjects.size());
+    existing.reserve(excluded.size() + existingRawObjects.size());
+    existing.insert(existing.end(), excluded.begin(), excluded.end());
 
-    for (auto const& raw : existingRawObjects) {
-        if (auto const normalized = normalizeSmartObject(raw)) {
+    for (const auto& raw : existingRawObjects) {
+        if (const auto normalized = normalizeSmartObject(raw)) {
             existing.push_back(*normalized);
         }
     }
@@ -244,7 +246,7 @@ std::vector<RecognizedSmartObject> filterMissingSmartObjects(
 
     std::vector<RecognizedSmartObject> missing;
     missing.reserve(required.size());
-    for (auto const& obj : required) {
+    for (const auto& obj : required) {
         if (!std::binary_search(existing.begin(), existing.end(), obj, lessSmartObject)) {
             missing.push_back(obj);
         }
@@ -252,12 +254,15 @@ std::vector<RecognizedSmartObject> filterMissingSmartObjects(
     return missing;
 }
 
-std::string serializeSmartObjects(std::span<RecognizedSmartObject const> objects) {
+std::string serializeSmartObjects(
+    std::span<const RecognizedSmartObject> objects,
+    bool referenceOnly
+) {
     std::string out;
-    out.reserve(objects.size() * 32);
+    out.reserve(objects.size() * (referenceOnly ? 38 : 32));
 
     auto inserter = std::back_inserter(out);
-    for (auto const& obj : objects) {
+    for (const auto& obj : objects) {
         std::format_to(
             inserter,
             "1,{},2,{},3,{}",
@@ -273,6 +278,9 @@ std::string serializeSmartObjects(std::span<RecognizedSmartObject const> objects
         }
         if (obj.rotationDegrees != 0) {
             std::format_to(inserter, ",6,{}", obj.rotationDegrees);
+        }
+        if (referenceOnly) {
+            out += ",157,1";
         }
         out += ';';
     }

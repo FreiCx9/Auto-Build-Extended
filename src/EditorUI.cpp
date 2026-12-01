@@ -1,4 +1,4 @@
-#include "AutoBuildPopup.hpp"
+#include "ui/AutoBuildPopup.hpp"
 #include <Geode/modify/EditorUI.hpp>
 
 using namespace geode::prelude;
