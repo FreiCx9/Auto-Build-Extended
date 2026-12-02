@@ -44,9 +44,9 @@ struct VariantCache {
     std::vector<std::string> segments;
 };
 
-std::array<ExtendedTemplate, 4> g_extendedTemplates;
+std::array<ExtendedTemplate, 5> g_extendedTemplates;
 
-std::optional<ExtendedType> spikeTypeForID(int objectID) {
+std::optional<ExtendedType> extendedTypeForID(int objectID) {
     switch (objectID) {
     case 8:
     case 216:
@@ -60,19 +60,29 @@ std::optional<ExtendedType> spikeTypeForID(int objectID) {
     case 392:
     case 458:
         return ExtendedType::SpikeSmall;
+    case 88:
+    case 186:
+    case 397:
+    case 675:
+    case 678:
+    case 1705:
+    case 1708:
+    case 1734:
+        return ExtendedType::SawLarge;
     default:
         return std::nullopt;
     }
 }
 
-const char* spikeTypeName(ExtendedType type) {
+const char* extendedTypeName(ExtendedType type) {
     switch (type) {
-    case ExtendedType::SpikeFull: return "full";
-    case ExtendedType::SpikeFlat: return "flat";
-    case ExtendedType::SpikeMedium: return "medium";
-    case ExtendedType::SpikeSmall: return "small";
+    case ExtendedType::SpikeFull: return "full spike";
+    case ExtendedType::SpikeFlat: return "flat spike";
+    case ExtendedType::SpikeMedium: return "medium spike";
+    case ExtendedType::SpikeSmall: return "small spike";
+    case ExtendedType::SawLarge: return "large saw";
     }
-    return "spike";
+    return "object";
 }
 
 RelativeTransform computeRelativeTransform(
@@ -119,7 +129,7 @@ std::optional<ExtendedTarget> recognizeExtendedTarget(GameObject* obj) {
     if (obj->m_isTrigger || obj->m_objectType != GameObjectType::Hazard || obj->m_isNoTouch) {
         return std::nullopt;
     }
-    const auto type = spikeTypeForID(obj->m_objectID);
+    const auto type = extendedTypeForID(obj->m_objectID);
     if (!type) {
         return std::nullopt;
     }
@@ -301,7 +311,7 @@ void captureExtendedDecoration() {
 
     auto selectedObjects = Ref(editorUI->getSelectedObjects());
     if (selectedObjects->count() < 2) {
-        Notification::create("Select 1 supported spike and its decoration", NotificationIcon::Warning)->show();
+        Notification::create("Select 1 supported object and its decoration", NotificationIcon::Warning)->show();
         return;
     }
 
@@ -312,7 +322,7 @@ void captureExtendedDecoration() {
     for (auto* obj : CCArrayExt<GameObject*, false>(selectedObjects)) {
         if (const auto target = recognizeExtendedTarget(obj)) {
             if (anchor) {
-                Notification::create("Select 1 supported spike and its decoration", NotificationIcon::Warning)->show();
+                Notification::create("Select 1 supported object and its decoration", NotificationIcon::Warning)->show();
                 return;
             }
             anchor = *target;
@@ -324,7 +334,7 @@ void captureExtendedDecoration() {
     }
 
     if (!anchor || decoNodes.empty()) {
-        Notification::create("Select 1 supported spike and its decoration", NotificationIcon::Warning)->show();
+        Notification::create("Select 1 supported object and its decoration", NotificationIcon::Warning)->show();
         return;
     }
 
@@ -336,14 +346,14 @@ void captureExtendedDecoration() {
     for (auto* obj : decoNodes) {
         const auto seg = shiftObjectString(obj->getSaveString(editorLayer), -anchor->pos.x, -anchor->pos.y);
         if (!seg) {
-            Notification::create("Could not capture spike decoration", NotificationIcon::Warning)->show();
+            Notification::create("Could not capture decoration", NotificationIcon::Warning)->show();
             return;
         }
         tpl.segments.push_back(*seg);
     }
 
     Notification::create(
-        fmt::format("Captured {} spike decoration ({} objects)", spikeTypeName(anchor->type), tpl.segments.size()),
+        fmt::format("Captured {} decoration ({} objects)", extendedTypeName(anchor->type), tpl.segments.size()),
         NotificationIcon::Info
     )->show();
     g_extendedTemplates[static_cast<std::size_t>(anchor->type)] = std::move(tpl);
