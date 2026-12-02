@@ -2,28 +2,23 @@
 
 #include <Geode/Geode.hpp>
 
-namespace autobuild::gd {
-struct DecorateLayoutResult;
-}
-
 class AutoBuildPopup final : public geode::Popup {
 protected:
-    geode::Ref<LevelEditorLayer> m_editorLayer;
+    bool init() override;
 
-    bool init(LevelEditorLayer* editorLayer);
-
-    CCMenuItemSpriteExtra* createActionButton(
+    void addActionButton(
+        cocos2d::CCMenu* menu,
         const char* text,
+        const char* id,
         cocos2d::SEL_MenuHandler callback
     );
 
-    void handleDecorateResult(const autobuild::gd::DecorateLayoutResult& result);
-
     void onDecorateLayout(cocos2d::CCObject*);
+    void onSetExtendedDeco(cocos2d::CCObject*);
     void onPlaceSmartBlocks(cocos2d::CCObject*);
     void onPasteTemplateBase(cocos2d::CCObject*);
     void onOpenNativeAutoBuild(cocos2d::CCObject*);
 
 public:
-    static AutoBuildPopup* create(LevelEditorLayer* editorLayer);
+    static AutoBuildPopup* create();
 };

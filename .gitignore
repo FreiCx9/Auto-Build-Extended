@@ -1,1 +1,11 @@
 build/
+build-*/
+cmake-build-*/
+*.geode
+CMakeUserPresets.json
+.vs/
+.vscode/
+.idea/
+.cache/
+*.user
+.DS_Store

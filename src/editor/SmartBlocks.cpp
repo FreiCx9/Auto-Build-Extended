@@ -1,0 +1,382 @@
+#include "editor/SmartBlocks.hpp"
+#include "utils/ObjectString.hpp"
+
+#include <Geode/binding/EditorUI.hpp>
+#include <Geode/binding/GameObject.hpp>
+#include <Geode/binding/LevelEditorLayer.hpp>
+#include <Geode/loader/Mod.hpp>
+#include <Geode/ui/Notification.hpp>
+#include <Geode/utils/file.hpp>
+#include <fmt/format.h>
+
+#include <algorithm>
+#include <cmath>
+#include <set>
+#include <utility>
+
+using namespace geode::prelude;
+
+namespace autobuild {
+
+namespace {
+
+constexpr float kSizeTolerance = 0.05f;
+constexpr float kScaleTolerance = 0.001f;
+constexpr float kRotationTolerance = 0.005f;
+// 2x1 slopes need extra room here
+constexpr float kNeighborMargin = 90.f;
+
+bool isSmartBlockID(int objectID) {
+    return objectID == 2895 || objectID == 2896 || objectID == 2897;
+}
+
+bool anglesEquivalent(double a, double b) {
+    return std::abs(std::remainder(a - b, 360.0)) <= kRotationTolerance;
+}
+
+std::optional<int> snapOrthogonalRotation(float deg) {
+    for (int angle : {0, 90, 180, 270}) {
+        if (anglesEquivalent(deg, angle)) {
+            return angle;
+        }
+    }
+    return std::nullopt;
+}
+
+bool equalSmartTarget(const SmartTarget& a, const SmartTarget& b) {
+    return worldYToSaveY(a.pos.y) == worldYToSaveY(b.pos.y) &&
+        a.pos.x == b.pos.x &&
+        a.smartID == b.smartID &&
+        a.rotation == b.rotation &&
+        a.flipX == b.flipX &&
+        a.flipY == b.flipY;
+}
+
+SmartTarget makeSmartTarget(GameObject* obj, int smartID, int rot) {
+    bool fx = obj->m_isFlipX;
+    bool fy = obj->m_isFlipY;
+    if (smartID == 2895) {
+        rot = 0;
+        fx = false;
+        fy = false;
+    } else if (fx == fy) {
+        // both flips = 180 degrees
+        rot = (rot + (fx ? 180 : 0)) % 360;
+        fx = false;
+        fy = false;
+    } else if (smartID == 2896) {
+        rot = (rot + (fx ? 90 : 270)) % 360;
+        fx = false;
+        fy = false;
+    } else if (rot >= 180) {
+        rot -= 180;
+        fx = !fx;
+        fy = !fy;
+    }
+    return {
+        .smartID = smartID,
+        .pos = obj->getPosition(),
+        .rotation = rot,
+        .flipX = fx,
+        .flipY = fy,
+    };
+}
+
+bool approxSize(float value, float target) {
+    return std::abs(value - target) <= kSizeTolerance;
+}
+
+int cellCoord(float value, float cellSize) {
+    return static_cast<int>(std::floor(value / cellSize));
+}
+
+}
+
+// empty pastes mess with undo/redo too
+void restoreUndoHistory(CCArray* priorUndo, CCArray* priorRedo) {
+    auto* editorLayer = LevelEditorLayer::get();
+    editorLayer->m_undoObjects->removeAllObjects();
+    editorLayer->m_undoObjects->addObjectsFromArray(priorUndo);
+    if (priorRedo) {
+        editorLayer->m_redoObjects->removeAllObjects();
+        editorLayer->m_redoObjects->addObjectsFromArray(priorRedo);
+    }
+}
+
+std::optional<int> validRotation(GameObject* obj) {
+    if (std::abs(obj->getSkewX()) > kRotationTolerance ||
+        std::abs(obj->getSkewY()) > kRotationTolerance ||
+        std::abs(obj->getRScaleX() - 1.f) > kScaleTolerance ||
+        std::abs(obj->getRScaleY() - 1.f) > kScaleTolerance) {
+        return std::nullopt;
+    }
+
+    const float rotX = obj->getRotationX();
+    const float rotY = obj->getRotationY();
+    const auto rot = snapOrthogonalRotation(rotX);
+    if (!rot || !anglesEquivalent(rotY, *rot) || !anglesEquivalent(rotX, rotY)) {
+        return std::nullopt;
+    }
+    return rot;
+}
+
+bool lessSmartTarget(const SmartTarget& a, const SmartTarget& b) {
+    const float ay = worldYToSaveY(a.pos.y);
+    const float by = worldYToSaveY(b.pos.y);
+    if (ay != by) return ay < by;
+    if (a.pos.x != b.pos.x) return a.pos.x < b.pos.x;
+    if (a.smartID != b.smartID) return a.smartID < b.smartID;
+    if (a.rotation != b.rotation) return a.rotation < b.rotation;
+    if (a.flipX != b.flipX) return a.flipX < b.flipX;
+    return a.flipY < b.flipY;
+}
+
+std::optional<std::size_t> findSmartTargetIndex(
+    const std::vector<SmartTarget>& sortedTargets,
+    const SmartTarget& key
+) {
+    const auto it = std::lower_bound(sortedTargets.begin(), sortedTargets.end(), key, lessSmartTarget);
+    if (it == sortedTargets.end() || !equalSmartTarget(*it, key)) {
+        return std::nullopt;
+    }
+    return static_cast<std::size_t>(it - sortedTargets.begin());
+}
+
+std::string serializeSmartTargets(
+    const std::vector<SmartTarget>& objects,
+    bool referenceOnly
+) {
+    std::string out;
+    out.reserve(objects.size() * (referenceOnly ? 38 : 32));
+
+    for (const auto& obj : objects) {
+        out += fmt::format(
+            "1,{},2,{},3,{}",
+            obj.smartID,
+            obj.pos.x,
+            worldYToSaveY(obj.pos.y)
+        );
+        if (obj.flipX) {
+            out += ",4,1";
+        }
+        if (obj.flipY) {
+            out += ",5,1";
+        }
+        if (obj.rotation != 0) {
+            out += fmt::format(",6,{}", obj.rotation);
+        }
+        if (referenceOnly) {
+            out += ",157,1";
+        }
+        out += ';';
+    }
+
+    return out;
+}
+
+Ref<CCArray> collectNearbyObjects(const std::vector<SmartTarget>& targets) {
+    auto out = Ref(CCArray::create());
+    auto* editorLayer = LevelEditorLayer::get();
+
+    constexpr float kCellSize = 30.f;
+    std::set<std::pair<int, int>> activeCells;
+    for (const auto& target : targets) {
+        const auto minCx = cellCoord(target.pos.x - kNeighborMargin, kCellSize);
+        const auto maxCx = cellCoord(target.pos.x + kNeighborMargin, kCellSize);
+        const auto minCy = cellCoord(target.pos.y - kNeighborMargin, kCellSize);
+        const auto maxCy = cellCoord(target.pos.y + kNeighborMargin, kCellSize);
+        for (int cy = minCy; cy <= maxCy; ++cy) {
+            for (int cx = minCx; cx <= maxCx; ++cx) {
+                activeCells.insert({cx, cy});
+            }
+        }
+    }
+
+    for (auto* obj : CCArrayExt<GameObject*, false>(editorLayer->m_objects)) {
+        const auto pos = obj->getPosition();
+        if (activeCells.contains({cellCoord(pos.x, kCellSize), cellCoord(pos.y, kCellSize)})) {
+            out->addObject(obj);
+        }
+    }
+
+    return out;
+}
+
+std::optional<SmartTarget> normalizeSmartBlock(GameObject* obj) {
+    if (!isSmartBlockID(obj->m_objectID)) {
+        return std::nullopt;
+    }
+    const auto rot = validRotation(obj);
+    if (!rot) {
+        return std::nullopt;
+    }
+    return makeSmartTarget(obj, obj->m_objectID, *rot);
+}
+
+std::vector<SmartTarget> recognizeSmartTargets(CCArray* objects) {
+    std::vector<SmartTarget> out;
+    out.reserve(objects->count());
+    for (auto* obj : CCArrayExt<GameObject*, false>(objects)) {
+        if (isSmartBlockID(obj->m_objectID) ||
+            obj->m_isTrigger ||
+            obj->m_isNoTouch ||
+            !approxSize(obj->m_height, 30.f)) {
+            continue;
+        }
+
+        int smartID = 0;
+        if (obj->m_objectType == GameObjectType::Solid && approxSize(obj->m_width, 30.f)) {
+            smartID = 2895;
+        } else if (obj->m_objectType == GameObjectType::Slope && !obj->m_slopeIsHazard) {
+            if (approxSize(obj->m_width, 30.f)) {
+                smartID = 2896;
+            } else if (approxSize(obj->m_width, 60.f)) {
+                smartID = 2897;
+            }
+        }
+        if (smartID == 0) {
+            continue;
+        }
+
+        const auto rot = validRotation(obj);
+        if (!rot) {
+            continue;
+        }
+        out.push_back(makeSmartTarget(obj, smartID, *rot));
+    }
+
+    std::sort(out.begin(), out.end(), lessSmartTarget);
+    out.erase(std::unique(out.begin(), out.end(), equalSmartTarget), out.end());
+    return out;
+}
+
+bool placeSmartBlocks() {
+    auto* editorLayer = LevelEditorLayer::get();
+    auto* editorUI = EditorUI::get();
+    if (editorLayer->m_playbackMode != PlaybackMode::Not) {
+        Notification::create("Stop playtest first", NotificationIcon::Warning)->show();
+        return false;
+    }
+
+    auto selectedObjects = Ref(editorUI->getSelectedObjects());
+    auto* sourceObjects = selectedObjects->count() > 0 ? selectedObjects.data() : editorLayer->m_objects;
+    const auto targets = recognizeSmartTargets(sourceObjects);
+    if (targets.empty()) {
+        Notification::create("No compatible layout objects found", NotificationIcon::Warning)->show();
+        return false;
+    }
+
+    std::vector<bool> exists(targets.size(), false);
+    for (auto* obj : CCArrayExt<GameObject*, false>(editorLayer->m_objects)) {
+        if (const auto norm = normalizeSmartBlock(obj)) {
+            if (const auto idx = findSmartTargetIndex(targets, *norm)) {
+                exists[*idx] = true;
+            }
+        }
+    }
+
+    std::vector<SmartTarget> missing;
+    missing.reserve(targets.size());
+    for (std::size_t i = 0; i < targets.size(); ++i) {
+        if (!exists[i]) {
+            missing.push_back(targets[i]);
+        }
+    }
+    if (missing.empty()) {
+        Notification::create("All smart blocks already exist", NotificationIcon::Info)->show();
+        return false;
+    }
+
+    auto priorUndo = Ref(editorLayer->m_undoObjects->shallowCopy());
+    auto priorRedo = Ref(editorLayer->m_redoObjects->shallowCopy());
+
+    auto* pasted = editorUI->pasteObjects(serializeSmartTargets(missing), false, false);
+    if (!pasted) {
+        return false;
+    }
+
+    const auto createdCount = static_cast<std::size_t>(pasted->count());
+    if (createdCount == 0) {
+        restoreUndoHistory(priorUndo, priorRedo);
+        editorUI->updateButtons();
+        Notification::create("Could not place smart blocks", NotificationIcon::Warning)->show();
+        return false;
+    }
+
+    editorLayer->m_buildStats.noteAction();
+    editorUI->updateButtons();
+    editorUI->updateObjectInfoLabel();
+
+    if (createdCount < missing.size()) {
+        Notification::create(
+            fmt::format("Placed only {} of {} smart blocks", createdCount, missing.size()),
+            NotificationIcon::Warning
+        )->show();
+        return false;
+    }
+
+    Notification::create(fmt::format("Placed {} smart blocks", createdCount), NotificationIcon::Info)->show();
+    return true;
+}
+
+bool pasteTemplateBase() {
+    auto* editorLayer = LevelEditorLayer::get();
+    auto* editorUI = EditorUI::get();
+    if (editorLayer->m_playbackMode != PlaybackMode::Not) {
+        Notification::create("Stop playtest first", NotificationIcon::Warning)->show();
+        return false;
+    }
+
+    auto saveString = file::readString(
+        Mod::get()->getResourcesDir() / "template-base.txt"
+    ).unwrapOrDefault();
+    const auto expectedCount = static_cast<std::size_t>(std::ranges::count(saveString, ';'));
+    if (expectedCount == 0) {
+        Notification::create("Could not load template base", NotificationIcon::Error)->show();
+        return false;
+    }
+
+    auto priorUndo = Ref(editorLayer->m_undoObjects->shallowCopy());
+    auto priorRedo = Ref(editorLayer->m_redoObjects->shallowCopy());
+
+    auto* pasted = editorUI->pasteObjects(std::move(saveString), false, false);
+    if (!pasted) {
+        return false;
+    }
+
+    const auto createdCount = static_cast<std::size_t>(pasted->count());
+    if (createdCount == 0) {
+        restoreUndoHistory(priorUndo, priorRedo);
+        editorUI->updateButtons();
+        Notification::create("Could not paste template base", NotificationIcon::Warning)->show();
+        return false;
+    }
+
+    const auto winSize = CCDirector::get()->getWinSize();
+    const auto screenCenter = CCPoint{
+        winSize.width * 0.5f,
+        (winSize.height + editorUI->m_toolbarHeight) * 0.5f,
+    };
+    const auto worldCenter = editorLayer->m_objectLayer->convertToNodeSpace(screenCenter);
+    editorUI->repositionObjectsToCenter(pasted, editorUI->getGridSnappedPos(worldCenter), false);
+
+    editorLayer->m_buildStats.noteAction();
+    editorUI->updateButtons();
+    editorUI->updateObjectInfoLabel();
+
+    if (createdCount < expectedCount) {
+        Notification::create(
+            fmt::format("Pasted only {} of {} smart blocks", createdCount, expectedCount),
+            NotificationIcon::Warning
+        )->show();
+        return false;
+    }
+
+    Notification::create(
+        fmt::format("Pasted template base ({} smart blocks)", createdCount),
+        NotificationIcon::Info
+    )->show();
+    return true;
+}
+
+}

@@ -1,0 +1,334 @@
+#include "editor/LayoutDecorator.hpp"
+#include "editor/ExtendedDecoration.hpp"
+#include "editor/SmartBlocks.hpp"
+#include "utils/ObjectString.hpp"
+
+#include <Geode/binding/EditorUI.hpp>
+#include <Geode/binding/GameLevelManager.hpp>
+#include <Geode/binding/GameObject.hpp>
+#include <Geode/binding/GJSmartTemplate.hpp>
+#include <Geode/binding/LevelEditorLayer.hpp>
+#include <Geode/binding/SmartGameObject.hpp>
+#include <Geode/binding/UndoObject.hpp>
+#include <Geode/ui/Notification.hpp>
+#include <Geode/utils/cocos.hpp>
+#include <fmt/format.h>
+
+#include <algorithm>
+#include <string>
+#include <unordered_map>
+#include <unordered_set>
+#include <vector>
+
+using namespace geode::prelude;
+
+namespace autobuild {
+
+namespace {
+
+constexpr std::size_t kWarningLimit = 4000;
+
+struct NativePassResult {
+    bool ok = false;
+    UndoObject* undo = nullptr;
+    std::size_t dupes = 0;
+};
+
+void applySelection(EditorUI* editorUI, CCArray* objects) {
+    editorUI->deselectAll();
+    const auto count = objects->count();
+    if (count == 1) {
+        editorUI->selectObject(static_cast<GameObject*>(objects->objectAtIndex(0)), true);
+    } else if (count > 1) {
+        editorUI->selectObjects(objects, true);
+    }
+}
+
+void restoreHistoryAndSelection(
+    EditorUI* editorUI,
+    CCArray* priorUndo,
+    CCArray* priorRedo,
+    CCArray* priorSelection
+) {
+    restoreUndoHistory(priorUndo, priorRedo);
+    applySelection(editorUI, priorSelection);
+    editorUI->updateSelectionUI();
+    editorUI->updateObjectInfoLabel();
+}
+
+std::size_t pruneExistingDuplicates(CCArray* generatedObjects) {
+    auto* editorLayer = LevelEditorLayer::get();
+    auto* editorUI = EditorUI::get();
+
+    std::unordered_set<GameObject*> generatedSet;
+    generatedSet.reserve(generatedObjects->count());
+    std::unordered_set<int> generatedIDs;
+
+    const auto firstPos = static_cast<GameObject*>(generatedObjects->objectAtIndex(0))->getPosition();
+    float minX = firstPos.x;
+    float maxX = firstPos.x;
+    float minY = firstPos.y;
+    float maxY = firstPos.y;
+
+    for (auto* obj : CCArrayExt<GameObject*, false>(generatedObjects)) {
+        const auto pos = obj->getPosition();
+        minX = std::min(minX, pos.x);
+        maxX = std::max(maxX, pos.x);
+        minY = std::min(minY, pos.y);
+        maxY = std::max(maxY, pos.y);
+        generatedSet.insert(obj);
+        generatedIDs.insert(obj->m_objectID);
+    }
+
+    minX -= 1.f;
+    maxX += 1.f;
+    minY -= 1.f;
+    maxY += 1.f;
+
+    std::unordered_map<std::string, std::size_t> existingCounts;
+    for (auto* obj : CCArrayExt<GameObject*, false>(editorLayer->m_objects)) {
+        const auto pos = obj->getPosition();
+        if (pos.x < minX || pos.x > maxX || pos.y < minY || pos.y > maxY ||
+            generatedSet.contains(obj) ||
+            obj->m_classType == GameObjectClassType::Smart ||
+            !generatedIDs.contains(obj->m_objectID)) {
+            continue;
+        }
+        ++existingCounts[stripColorKeys(obj->getSaveString(editorLayer))];
+    }
+
+    if (existingCounts.empty()) {
+        return 0;
+    }
+
+    std::size_t removedCount = 0;
+    for (unsigned int i = generatedObjects->count(); i > 0; --i) {
+        auto* obj = static_cast<GameObject*>(generatedObjects->objectAtIndex(i - 1));
+        const auto key = stripColorKeys(obj->getSaveString(editorLayer));
+        const auto it = existingCounts.find(key);
+        if (it == existingCounts.end() || it->second == 0) {
+            continue;
+        }
+        --it->second;
+        // don't release the obj before removing it
+        Ref<GameObject> keepAlive = obj;
+        generatedObjects->removeObjectAtIndex(i - 1);
+        editorUI->deselectObject(obj);
+        editorLayer->removeObject(obj, true);
+        ++removedCount;
+    }
+
+    return removedCount;
+}
+
+NativePassResult runNativePass(
+    bool hasSelection,
+    const std::vector<SmartTarget>& targets,
+    CCArray* priorUndo
+) {
+    auto* editorLayer = LevelEditorLayer::get();
+    auto* editorUI = EditorUI::get();
+    auto contextObjects = hasSelection
+        ? collectNearbyObjects(targets)
+        : Ref(editorLayer->m_objects);
+
+    std::vector<SmartGameObject*> matchedExisting(targets.size(), nullptr);
+    std::vector<SmartTarget> existingSmartKeys;
+    for (auto* obj : CCArrayExt<GameObject*, false>(contextObjects)) {
+        const auto norm = normalizeSmartBlock(obj);
+        if (!norm) {
+            continue;
+        }
+        if (hasSelection) {
+            existingSmartKeys.push_back(*norm);
+        }
+        if (const auto matchIndex = findSmartTargetIndex(targets, *norm)) {
+            auto* smartNode = static_cast<SmartGameObject*>(obj);
+            if (!smartNode->m_referenceOnly) {
+                matchedExisting[*matchIndex] = smartNode;
+            }
+        }
+    }
+
+    auto buildSmartObjects = Ref(CCArray::create());
+    std::vector<SmartTarget> missing;
+    missing.reserve(targets.size());
+    for (std::size_t i = 0; i < matchedExisting.size(); ++i) {
+        if (auto* existingNode = matchedExisting[i]) {
+            buildSmartObjects->addObject(existingNode);
+        } else {
+            missing.push_back(targets[i]);
+        }
+    }
+
+    std::vector<SmartTarget> neighborRefs;
+    if (hasSelection) {
+        std::sort(existingSmartKeys.begin(), existingSmartKeys.end(), lessSmartTarget);
+        for (const auto& nearby : recognizeSmartTargets(contextObjects)) {
+            if (!findSmartTargetIndex(targets, nearby) &&
+                !std::binary_search(existingSmartKeys.begin(), existingSmartKeys.end(), nearby, lessSmartTarget)) {
+                neighborRefs.push_back(nearby);
+            }
+        }
+    }
+
+    Ref<CCArray> tempSmartObjects;
+    const auto expectedTempCount = missing.size() + neighborRefs.size();
+    if (expectedTempCount > 0) {
+        std::string tempSaveString = serializeSmartTargets(missing) + serializeSmartTargets(neighborRefs, true);
+        auto* pasted = editorUI->pasteObjects(std::move(tempSaveString), false, true);
+        if (!verifyPastedObjects(pasted, expectedTempCount)) {
+            return {.ok = false};
+        }
+        tempSmartObjects = pasted;
+        buildSmartObjects->addObjectsFromArray(pasted);
+    }
+
+    editorUI->createSmartObjectsFromTemplate(
+        GameLevelManager::get()->m_smartTemplate,
+        buildSmartObjects,
+        true,
+        true,
+        false,
+        false
+    );
+
+    removeObjectsWithoutUndo(tempSmartObjects);
+
+    auto* priorLastUndo = static_cast<UndoObject*>(priorUndo->lastObject());
+    auto* lastUndo = static_cast<UndoObject*>(editorLayer->m_undoObjects->lastObject());
+    if (!lastUndo || lastUndo == priorLastUndo || !lastUndo->m_objects || lastUndo->m_objects->count() == 0) {
+        restoreUndoHistory(priorUndo);
+        return {.ok = true};
+    }
+
+    const auto dupes = pruneExistingDuplicates(lastUndo->m_objects);
+    if (lastUndo->m_objects->count() == 0) {
+        restoreUndoHistory(priorUndo);
+        return {.ok = true, .dupes = dupes};
+    }
+
+    return {.ok = true, .undo = lastUndo, .dupes = dupes};
+}
+
+}
+
+DecorateResult decorateEditorLayout(bool ignoreWarning) {
+    auto* editorLayer = LevelEditorLayer::get();
+    auto* editorUI = EditorUI::get();
+    if (editorLayer->m_playbackMode != PlaybackMode::Not) {
+        Notification::create("Stop playtest first", NotificationIcon::Warning)->show();
+        return {};
+    }
+
+    auto selectedObjects = Ref(editorUI->getSelectedObjects());
+    const bool hasSelection = selectedObjects->count() > 0;
+    auto* sourceObjects = hasSelection ? selectedObjects.data() : editorLayer->m_objects;
+
+    const auto recognized = recognizeSmartTargets(sourceObjects);
+    auto extendedTargets = recognizeExtendedTargets(sourceObjects);
+    if (recognized.empty() && extendedTargets.empty()) {
+        Notification::create("No compatible layout objects found", NotificationIcon::Warning)->show();
+        return {};
+    }
+
+    std::erase_if(extendedTargets, [](const ExtendedTarget& target) {
+        return extendedTemplateObjectCount(target.type) == 0;
+    });
+
+    auto* smartTemplate = GameLevelManager::get()->m_smartTemplate;
+    const bool wantBlocks = smartTemplate && smartTemplate->m_prefabArrays->count() > 0 && !recognized.empty();
+    const bool wantExtended = !extendedTargets.empty();
+    if (!wantBlocks && !wantExtended) {
+        Notification::create("Select or capture a matching template first", NotificationIcon::Warning)->show();
+        return {};
+    }
+
+    std::size_t targetCount = wantBlocks ? recognized.size() : 0;
+    for (const auto& target : extendedTargets) {
+        targetCount += extendedTemplateObjectCount(target.type);
+    }
+    /*
+    auto build doesn't handle too many objects very well
+    so at least warn the user and let them decide if they wanna
+    (probably) freeze the game and lose all their unsaved progress
+    (don't ask how i know xD)
+    */
+    if (!ignoreWarning && targetCount > kWarningLimit) {
+        return {.confirmCount = targetCount};
+    }
+
+    auto priorUndo = Ref(editorLayer->m_undoObjects->shallowCopy());
+    auto priorRedo = Ref(editorLayer->m_redoObjects->shallowCopy());
+
+    UndoObject* finalUndo = nullptr;
+    std::size_t totalDupes = 0;
+
+    if (wantBlocks) {
+        const auto native = runNativePass(hasSelection, recognized, priorUndo);
+        if (!native.ok) {
+            restoreHistoryAndSelection(editorUI, priorUndo, priorRedo, selectedObjects);
+            return {};
+        }
+        finalUndo = native.undo;
+        totalDupes += native.dupes;
+    }
+
+    const bool createdByNative = finalUndo != nullptr;
+
+    if (wantExtended) {
+        auto* extPasted = pasteExtendedDecoration(extendedTargets);
+        if (!extPasted) {
+            if (finalUndo) {
+                removeObjectsWithoutUndo(finalUndo->m_objects);
+            }
+            restoreHistoryAndSelection(editorUI, priorUndo, priorRedo, selectedObjects);
+            return {};
+        }
+
+        totalDupes += pruneExistingDuplicates(extPasted);
+        if (extPasted->count() > 0) {
+            if (finalUndo) {
+                finalUndo->m_objects->addObjectsFromArray(extPasted);
+            } else {
+                finalUndo = UndoObject::createWithArray(extPasted, UndoCommand::Paste);
+                editorLayer->addToUndoList(finalUndo, false);
+            }
+        }
+    }
+
+    if (!finalUndo) {
+        restoreHistoryAndSelection(editorUI, priorUndo, priorRedo, selectedObjects);
+        if (totalDupes > 0) {
+            Notification::create("No new decoration added", NotificationIcon::Info)->show();
+        } else {
+            Notification::create("No decoration generated", NotificationIcon::Warning)->show();
+        }
+        return {};
+    }
+
+    if (wantExtended || totalDupes > 0) {
+        applySelection(editorUI, finalUndo->m_objects);
+    }
+    if (!createdByNative) {
+        editorLayer->m_buildStats.noteAction();
+    }
+    editorUI->updateSelectionUI();
+    editorUI->updateObjectInfoLabel();
+
+    const auto createdObjects = static_cast<std::size_t>(finalUndo->m_objects->count());
+    if (totalDupes > 0) {
+        Notification::create(
+            fmt::format("Added {} decoration objects ({} duplicates skipped)", createdObjects, totalDupes),
+            NotificationIcon::Info
+        )->show();
+    } else {
+        Notification::create(
+            fmt::format("Added {} decoration objects", createdObjects),
+            NotificationIcon::Info
+        )->show();
+    }
+    return {.decorated = true};
+}
+
+}

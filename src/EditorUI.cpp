@@ -20,10 +20,6 @@ class $modify(AutoBuildEditorUI, EditorUI) {
             EditorBaseColor::Cyan
         );
 
-        if (!sprite) {
-            return true;
-        }
-
         auto* button = CCMenuItemSpriteExtra::create(
             sprite,
             this,
@@ -38,7 +34,7 @@ class $modify(AutoBuildEditorUI, EditorUI) {
     }
 
     void onAutoBuildExtended(CCObject*) {
-        if (auto* popup = AutoBuildPopup::create(this->m_editorLayer)) {
+        if (auto* popup = AutoBuildPopup::create()) {
             popup->show();
         }
     }
