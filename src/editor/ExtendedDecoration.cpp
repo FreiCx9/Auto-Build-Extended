@@ -44,7 +44,7 @@ struct VariantCache {
     std::vector<std::string> segments;
 };
 
-std::array<ExtendedTemplate, 5> g_extendedTemplates;
+std::array<ExtendedTemplate, 7> g_extendedTemplates;
 
 std::optional<ExtendedType> extendedTypeForID(int objectID) {
     switch (objectID) {
@@ -69,6 +69,24 @@ std::optional<ExtendedType> extendedTypeForID(int objectID) {
     case 1708:
     case 1734:
         return ExtendedType::SawLarge;
+    case 89:
+    case 187:
+    case 398:
+    case 676:
+    case 679:
+    case 1706:
+    case 1709:
+    case 1735:
+        return ExtendedType::SawMedium;
+    case 98:
+    case 188:
+    case 399:
+    case 677:
+    case 680:
+    case 1707:
+    case 1710:
+    case 1736:
+        return ExtendedType::SawSmall;
     default:
         return std::nullopt;
     }
@@ -81,6 +99,8 @@ const char* extendedTypeName(ExtendedType type) {
     case ExtendedType::SpikeMedium: return "medium spike";
     case ExtendedType::SpikeSmall: return "small spike";
     case ExtendedType::SawLarge: return "large saw";
+    case ExtendedType::SawMedium: return "medium saw";
+    case ExtendedType::SawSmall: return "small saw";
     }
     return "object";
 }

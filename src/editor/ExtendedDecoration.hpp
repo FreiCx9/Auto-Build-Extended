@@ -12,6 +12,8 @@ enum class ExtendedType {
     SpikeMedium,
     SpikeSmall,
     SawLarge,
+    SawMedium,
+    SawSmall,
 };
 
 struct ExtendedTarget {
