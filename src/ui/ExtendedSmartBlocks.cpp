@@ -8,8 +8,10 @@
 #include <Geode/binding/GameManager.hpp>
 #include <Geode/loader/Mod.hpp>
 #include <Geode/utils/casts.hpp>
+#include <Geode/utils/cocos.hpp>
 #include <fmt/format.h>
 
+#include <algorithm>
 #include <array>
 
 using namespace geode::prelude;
@@ -27,15 +29,20 @@ constexpr std::array<int, 18> kExtendedSmartButtonIDs = {
     286, 45,                  // dual, mirror
 };
 
-}
-
-void addExtendedSmartBlockButtons(EditorUI* ui) {
+EditButtonBar* getBlocksBar(EditorUI* ui) {
     if (!ui || !ui->m_createButtonBars || ui->m_createButtonBars->count() == 0) {
-        return;
+        return nullptr;
     }
 
     auto* blocksBar = typeinfo_cast<EditButtonBar*>(ui->m_createButtonBars->objectAtIndex(0));
-    if (!blocksBar || !blocksBar->m_buttonArray) {
+    return (blocksBar && blocksBar->m_buttonArray) ? blocksBar : nullptr;
+}
+
+}
+
+void addExtendedSmartBlockButtons(EditorUI* ui) {
+    auto* blocksBar = getBlocksBar(ui);
+    if (!blocksBar) {
         return;
     }
 
@@ -63,6 +70,41 @@ void addExtendedSmartBlockButtons(EditorUI* ui) {
         gm->getIntGameVariable(GameVar::EditorButtonsPerRow),
         gm->getIntGameVariable(GameVar::EditorButtonRows)
     );
+}
+
+void syncExtendedSmartBlockSelection(EditorUI* ui) {
+    if (!ui || ui->m_uiHidden || ui->m_selectedMode != 2) {
+        return;
+    }
+
+    auto* blocksBar = getBlocksBar(ui);
+    if (!blocksBar) {
+        return;
+    }
+
+    auto* mod = Mod::get();
+    for (auto* obj : CCArrayExt<CCObject*>(blocksBar->m_buttonArray)) {
+        auto* btn = typeinfo_cast<CreateMenuItem*>(obj);
+        if (!btn || !std::ranges::contains(kExtendedSmartButtonIDs, btn->m_objectID)) {
+            continue;
+        }
+        auto* bs = typeinfo_cast<ButtonSprite*>(btn->getNormalImage());
+        if (!bs) {
+            continue;
+        }
+        auto* frame = typeinfo_cast<CCSprite*>(
+            bs->getChildByID(mod->expandSpriteName(fmt::format("smart-block-{}-frame", btn->m_objectID)))
+        );
+        if (!frame) {
+            continue;
+        }
+
+        const bool selected = btn->m_objectID == ui->m_selectedObjectIndex;
+        if (selected) {
+            ui->disableButton(btn);
+        }
+        frame->setColor(selected ? ccColor3B{127, 127, 127} : ccColor3B{255, 255, 255});
+    }
 }
 
 }

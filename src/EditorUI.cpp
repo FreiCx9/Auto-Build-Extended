@@ -36,6 +36,11 @@ class $modify(AutoBuildEditorUI, EditorUI) {
         return true;
     }
 
+    void updateCreateMenu(bool selectTab) {
+        EditorUI::updateCreateMenu(selectTab);
+        autobuild::syncExtendedSmartBlockSelection(this);
+    }
+
     void onAutoBuildExtended(CCObject*) {
         if (auto* popup = AutoBuildPopup::create()) {
             popup->show();
