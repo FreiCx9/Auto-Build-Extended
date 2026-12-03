@@ -14,6 +14,7 @@ enum class ExtendedType {
     SawLarge,
     SawMedium,
     SawSmall,
+    Orb,
 };
 
 struct ExtendedTarget {

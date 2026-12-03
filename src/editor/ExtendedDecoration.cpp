@@ -44,7 +44,7 @@ struct VariantCache {
     std::vector<std::string> segments;
 };
 
-std::array<ExtendedTemplate, 7> g_extendedTemplates;
+std::array<ExtendedTemplate, 8> g_extendedTemplates;
 
 std::optional<ExtendedType> extendedTypeForID(int objectID) {
     switch (objectID) {
@@ -87,6 +87,13 @@ std::optional<ExtendedType> extendedTypeForID(int objectID) {
     case 1710:
     case 1736:
         return ExtendedType::SawSmall;
+    case 36:
+    case 84:
+    case 141:
+    case 1022:
+    case 1330:
+    case 1333:
+        return ExtendedType::Orb;
     default:
         return std::nullopt;
     }
@@ -101,6 +108,7 @@ const char* extendedTypeName(ExtendedType type) {
     case ExtendedType::SawLarge: return "large saw";
     case ExtendedType::SawMedium: return "medium saw";
     case ExtendedType::SawSmall: return "small saw";
+    case ExtendedType::Orb: return "orb";
     }
     return "object";
 }
@@ -146,7 +154,7 @@ bool equalExtendedTarget(const ExtendedTarget& a, const ExtendedTarget& b) {
 }
 
 std::optional<ExtendedTarget> recognizeExtendedTarget(GameObject* obj) {
-    if (obj->m_isTrigger || obj->m_objectType != GameObjectType::Hazard || obj->m_isNoTouch) {
+    if (obj->m_isTrigger || obj->m_isNoTouch) {
         return std::nullopt;
     }
     const auto type = extendedTypeForID(obj->m_objectID);
