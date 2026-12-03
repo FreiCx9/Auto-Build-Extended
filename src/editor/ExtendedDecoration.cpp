@@ -44,7 +44,7 @@ struct VariantCache {
     std::vector<std::string> segments;
 };
 
-std::array<ExtendedTemplate, 8> g_extendedTemplates;
+std::array<ExtendedTemplate, 18> g_extendedTemplates;
 
 std::optional<ExtendedType> extendedTypeForID(int objectID) {
     switch (objectID) {
@@ -94,6 +94,38 @@ std::optional<ExtendedType> extendedTypeForID(int objectID) {
     case 1330:
     case 1333:
         return ExtendedType::Orb;
+    case 10:
+    case 11:
+    case 2926:
+        return ExtendedType::GravityPortal;
+    case 12:
+    case 13:
+    case 47:
+    case 111:
+    case 660:
+    case 745:
+    case 1331:
+    case 1933:
+        return ExtendedType::GameModePortal;
+    case 99:
+    case 101:
+        return ExtendedType::SizePortal;
+    case 200:
+        return ExtendedType::SpeedSlow;
+    case 201:
+        return ExtendedType::SpeedNormal;
+    case 202:
+        return ExtendedType::SpeedFast;
+    case 203:
+        return ExtendedType::SpeedFaster;
+    case 1334:
+        return ExtendedType::SpeedFastest;
+    case 286:
+    case 287:
+        return ExtendedType::DualPortal;
+    case 45:
+    case 46:
+        return ExtendedType::MirrorPortal;
     default:
         return std::nullopt;
     }
@@ -109,6 +141,16 @@ const char* extendedTypeName(ExtendedType type) {
     case ExtendedType::SawMedium: return "medium saw";
     case ExtendedType::SawSmall: return "small saw";
     case ExtendedType::Orb: return "orb";
+    case ExtendedType::GravityPortal: return "gravity portal";
+    case ExtendedType::GameModePortal: return "game mode portal";
+    case ExtendedType::SizePortal: return "size portal";
+    case ExtendedType::SpeedSlow: return "slow speed portal";
+    case ExtendedType::SpeedNormal: return "normal speed portal";
+    case ExtendedType::SpeedFast: return "fast speed portal";
+    case ExtendedType::SpeedFaster: return "faster speed portal";
+    case ExtendedType::SpeedFastest: return "fastest speed portal";
+    case ExtendedType::DualPortal: return "dual portal";
+    case ExtendedType::MirrorPortal: return "mirror portal";
     }
     return "object";
 }
@@ -179,7 +221,11 @@ std::optional<ExtendedTarget> recognizeExtendedTarget(GameObject* obj) {
 bool isAllowedDecoObject(const GameObject* obj) {
     if (obj->m_isTrigger ||
         obj->m_isStartPos ||
-        obj->m_classType == GameObjectClassType::Smart) {
+        obj->m_classType == GameObjectClassType::Smart ||
+        obj->m_objectID == 747 ||
+        obj->m_objectID == 749 ||
+        obj->m_objectID == 2064 ||
+        obj->m_objectID == 2902) {
         return false;
     }
     switch (obj->m_objectType) {

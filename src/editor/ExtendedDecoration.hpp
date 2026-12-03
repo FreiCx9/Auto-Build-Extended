@@ -15,6 +15,16 @@ enum class ExtendedType {
     SawMedium,
     SawSmall,
     Orb,
+    GravityPortal,
+    GameModePortal,
+    SizePortal,
+    SpeedSlow,
+    SpeedNormal,
+    SpeedFast,
+    SpeedFaster,
+    SpeedFastest,
+    DualPortal,
+    MirrorPortal,
 };
 
 struct ExtendedTarget {
