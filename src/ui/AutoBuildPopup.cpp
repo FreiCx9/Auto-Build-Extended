@@ -3,6 +3,12 @@
 #include "editor/LayoutDecorator.hpp"
 #include "editor/SmartBlocks.hpp"
 
+#include <Geode/binding/EditorUI.hpp>
+#include <Geode/binding/GameObject.hpp>
+#include <Geode/binding/SetupSmartBlockLayer.hpp>
+#include <Geode/binding/SmartGameObject.hpp>
+#include <Geode/utils/cocos.hpp>
+
 using namespace geode::prelude;
 using namespace autobuild;
 
@@ -111,7 +117,26 @@ void AutoBuildPopup::onPasteTemplateBase(CCObject*) {
 }
 
 void AutoBuildPopup::onOpenNativeAutoBuild(CCObject*) {
-    if (auto* layer = SetupSmartBlockLayer::create(nullptr, CCArray::create())) {
+    auto selected = Ref(EditorUI::get()->getSelectedObjects());
+    auto* smartObjects = CCArray::create();
+    for (auto* obj : CCArrayExt<GameObject*, false>(selected)) {
+        if (obj->m_classType == GameObjectClassType::Smart) {
+            smartObjects->addObject(obj);
+        }
+    }
+
+    // only pass smart objects
+    SetupSmartBlockLayer* layer = nullptr;
+    if (smartObjects->count() == 1) {
+        layer = SetupSmartBlockLayer::create(
+            static_cast<SmartGameObject*>(smartObjects->objectAtIndex(0)),
+            nullptr
+        );
+    } else {
+        layer = SetupSmartBlockLayer::create(nullptr, smartObjects);
+    }
+
+    if (layer) {
         layer->show();
     }
 }

@@ -1,9 +1,13 @@
 #include "editor/ExtendedDecoration.hpp"
 
+#include <Geode/binding/EditorUI.hpp>
 #include <Geode/binding/FLAlertLayer.hpp>
 #include <Geode/binding/GameLevelManager.hpp>
+#include <Geode/binding/GameObject.hpp>
 #include <Geode/binding/GJSmartTemplate.hpp>
+#include <Geode/binding/LevelEditorLayer.hpp>
 #include <Geode/modify/MenuLayer.hpp>
+#include <Geode/modify/SetupSmartBlockLayer.hpp>
 #include <Geode/modify/SetupSmartTemplateLayer.hpp>
 #include <Geode/utils/cocos.hpp>
 
@@ -35,6 +39,46 @@ class $modify(AutoBuildSmartTemplateLayer, SetupSmartTemplateLayer) {
             if (templates && !templates->containsObject(target)) {
                 autobuild::clearExtendedTemplates(target->m_nameIndex);
             }
+        }
+    }
+};
+
+class $modify(AutoBuildSmartBlockLayer, SetupSmartBlockLayer) {
+    void onCreateTemplate(CCObject* sender) {
+        auto* editorUI = EditorUI::get();
+        if (!LevelEditorLayer::get() || !editorUI) {
+            SetupSmartBlockLayer::onCreateTemplate(sender);
+            return;
+        }
+
+        auto selected = Ref(editorUI->getSelectedObjects());
+        if (autobuild::recognizeExtendedTargets(selected).empty()) {
+            SetupSmartBlockLayer::onCreateTemplate(sender);
+            return;
+        }
+
+        bool hasNativeSmart = false;
+        for (auto* obj : CCArrayExt<GameObject*, false>(selected)) {
+            if (obj->m_classType == GameObjectClassType::Smart) {
+                hasNativeSmart = true;
+                break;
+            }
+        }
+
+        if (!hasNativeSmart) {
+            if (!GameLevelManager::get()->m_smartTemplate) {
+                SetupSmartBlockLayer::onCreateTemplate(sender);
+                return;
+            }
+            if (autobuild::captureExtendedDecoration(selected)) {
+                this->onClose(nullptr);
+            }
+            return;
+        }
+
+        SetupSmartBlockLayer::onCreateTemplate(sender);
+        if (GameLevelManager::get()->m_smartTemplate) {
+            autobuild::captureExtendedDecoration(selected, true);
         }
     }
 };
