@@ -37,7 +37,7 @@ struct ExtendedTarget {
 };
 
 std::vector<ExtendedTarget> recognizeExtendedTargets(cocos2d::CCArray* objects);
-bool captureExtendedDecoration(cocos2d::CCArray* objects = nullptr, bool quietIfEmpty = false);
+bool captureExtendedDecoration(cocos2d::CCArray* objects, bool quietIfEmpty = false);
 void clearExtendedTemplates(int templateID);
 void pruneExtendedTemplates(cocos2d::CCArray* smartTemplates);
 std::array<std::size_t, 18> extendedTemplateObjectCounts();

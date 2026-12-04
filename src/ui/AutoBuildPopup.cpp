@@ -13,14 +13,14 @@ using namespace geode::prelude;
 using namespace autobuild;
 
 bool AutoBuildPopup::init() {
-    if (!Popup::init(255.f, 240.f)) {
+    if (!Popup::init(255.f, 210.f)) {
         return false;
     }
 
     this->setID("main-popup"_spr);
     this->setTitle("Auto Build Extended");
 
-    const CCSize panelSize{215.f, 182.f};
+    const CCSize panelSize{215.f, 152.f};
     const CCPoint panelOffset{0.f, -15.f};
 
     auto* panel = NineSlice::create("square02b_001.png");
@@ -35,11 +35,10 @@ bool AutoBuildPopup::init() {
     menu->setContentSize(panelSize);
     menu->setLayout(
         SimpleColumnLayout::create()
-            ->setGap(6.f)
+            ->setGap(7.f)
     );
 
     this->addActionButton(menu, "Decorate Layout", "decorate-layout-button"_spr, menu_selector(AutoBuildPopup::onDecorateLayout));
-    this->addActionButton(menu, "Set Extended Deco", "set-extended-deco-button"_spr, menu_selector(AutoBuildPopup::onSetExtendedDeco));
     this->addActionButton(menu, "Place Smart Blocks", "place-smart-blocks-button"_spr, menu_selector(AutoBuildPopup::onPlaceSmartBlocks));
     this->addActionButton(menu, "Paste Template Base", "paste-template-base-button"_spr, menu_selector(AutoBuildPopup::onPasteTemplateBase));
     this->addActionButton(menu, "Open Native Auto Build", "open-native-auto-build-button"_spr, menu_selector(AutoBuildPopup::onOpenNativeAutoBuild));
@@ -98,10 +97,6 @@ void AutoBuildPopup::onDecorateLayout(CCObject*) {
         true,
         true
     );
-}
-
-void AutoBuildPopup::onSetExtendedDeco(CCObject*) {
-    captureExtendedDecoration();
 }
 
 void AutoBuildPopup::onPlaceSmartBlocks(CCObject*) {

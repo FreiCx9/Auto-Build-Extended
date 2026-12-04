@@ -433,7 +433,6 @@ bool verifyPastedObjects(CCArray* pasted, std::size_t expectedCount) {
 
 bool captureExtendedDecoration(CCArray* objects, bool quietIfEmpty) {
     auto* editorLayer = LevelEditorLayer::get();
-    auto* editorUI = EditorUI::get();
     if (editorLayer->m_playbackMode != PlaybackMode::Not) {
         Notification::create("Stop playtest first", NotificationIcon::Warning)->show();
         return false;
@@ -445,8 +444,7 @@ bool captureExtendedDecoration(CCArray* objects, bool quietIfEmpty) {
         return false;
     }
 
-    auto selectedObjects = Ref(objects ? objects : editorUI->getSelectedObjects());
-    if (selectedObjects->count() < 2) {
+    if (!objects || objects->count() < 2) {
         if (!quietIfEmpty) {
             Notification::create("Select 1 supported object and its decoration", NotificationIcon::Warning)->show();
         }
@@ -456,7 +454,7 @@ bool captureExtendedDecoration(CCArray* objects, bool quietIfEmpty) {
     std::vector<ExtendedTarget> anchors;
     std::vector<GameObject*> decoNodes;
     bool hasNativeSmart = false;
-    for (auto* obj : CCArrayExt<GameObject*, false>(selectedObjects)) {
+    for (auto* obj : CCArrayExt<GameObject*, false>(objects)) {
         if (const auto target = recognizeExtendedTarget(obj)) {
             anchors.push_back(*target);
             continue;
