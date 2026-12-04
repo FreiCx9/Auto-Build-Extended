@@ -1,5 +1,4 @@
 #include "ui/AutoBuildPopup.hpp"
-#include "ui/ExtendedSmartBlocks.hpp"
 #include <Geode/modify/EditorUI.hpp>
 
 using namespace geode::prelude;
@@ -9,8 +8,6 @@ class $modify(AutoBuildEditorUI, EditorUI) {
         if (!EditorUI::init(editorLayer)) {
             return false;
         }
-
-        autobuild::addExtendedSmartBlockButtons(this);
 
         auto* menu = this->getChildByID("editor-buttons-menu");
         if (!menu) {
@@ -34,11 +31,6 @@ class $modify(AutoBuildEditorUI, EditorUI) {
         menu->updateLayout();
         this->m_uiItems->addObject(button);
         return true;
-    }
-
-    void updateCreateMenu(bool selectTab) {
-        EditorUI::updateCreateMenu(selectTab);
-        autobuild::syncExtendedSmartBlockSelection(this);
     }
 
     void onAutoBuildExtended(CCObject*) {
