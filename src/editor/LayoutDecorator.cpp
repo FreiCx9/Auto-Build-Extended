@@ -232,8 +232,9 @@ DecorateResult decorateEditorLayout(bool ignoreWarning) {
         return {};
     }
 
-    std::erase_if(extendedTargets, [](const ExtendedTarget& target) {
-        return extendedTemplateObjectCount(target.type) == 0;
+    const auto extendedCounts = extendedTemplateObjectCounts();
+    std::erase_if(extendedTargets, [&](const ExtendedTarget& target) {
+        return extendedCounts[static_cast<std::size_t>(target.type)] == 0;
     });
 
     auto* smartTemplate = GameLevelManager::get()->m_smartTemplate;
@@ -246,7 +247,7 @@ DecorateResult decorateEditorLayout(bool ignoreWarning) {
 
     std::size_t targetCount = wantBlocks ? recognized.size() : 0;
     for (const auto& target : extendedTargets) {
-        targetCount += extendedTemplateObjectCount(target.type);
+        targetCount += extendedCounts[static_cast<std::size_t>(target.type)];
     }
     /*
     auto build doesn't handle too many objects very well

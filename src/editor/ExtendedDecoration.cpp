@@ -3,16 +3,22 @@
 #include "utils/ObjectString.hpp"
 
 #include <Geode/binding/EditorUI.hpp>
+#include <Geode/binding/GameLevelManager.hpp>
 #include <Geode/binding/GameObject.hpp>
+#include <Geode/binding/GJSmartTemplate.hpp>
 #include <Geode/binding/LevelEditorLayer.hpp>
+#include <Geode/loader/Mod.hpp>
 #include <Geode/ui/Notification.hpp>
 #include <Geode/utils/cocos.hpp>
 #include <fmt/format.h>
+#include <matjson.hpp>
+#include <matjson/stl_serialize.hpp>
 
 #include <algorithm>
 #include <array>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 
 using namespace geode::prelude;
@@ -22,6 +28,7 @@ namespace autobuild {
 namespace {
 
 constexpr CCPoint kBakeAnchor{500.f, 500.f};
+constexpr std::string_view kSavedTemplatesKey = "extended-templates";
 
 struct RelativeTransform {
     bool flipX = false;
@@ -44,7 +51,76 @@ struct VariantCache {
     std::vector<std::string> segments;
 };
 
-std::array<ExtendedTemplate, 18> g_extendedTemplates;
+const char* extendedTypeKey(ExtendedType type) {
+    switch (type) {
+    case ExtendedType::SpikeFull: return "spike-full";
+    case ExtendedType::SpikeFlat: return "spike-flat";
+    case ExtendedType::SpikeMedium: return "spike-medium";
+    case ExtendedType::SpikeSmall: return "spike-small";
+    case ExtendedType::SawLarge: return "saw-large";
+    case ExtendedType::SawMedium: return "saw-medium";
+    case ExtendedType::SawSmall: return "saw-small";
+    case ExtendedType::Orb: return "orb";
+    case ExtendedType::GravityPortal: return "gravity-portal";
+    case ExtendedType::GameModePortal: return "game-mode-portal";
+    case ExtendedType::SizePortal: return "size-portal";
+    case ExtendedType::SpeedSlow: return "speed-slow";
+    case ExtendedType::SpeedNormal: return "speed-normal";
+    case ExtendedType::SpeedFast: return "speed-fast";
+    case ExtendedType::SpeedFaster: return "speed-faster";
+    case ExtendedType::SpeedFastest: return "speed-fastest";
+    case ExtendedType::DualPortal: return "dual-portal";
+    case ExtendedType::MirrorPortal: return "mirror-portal";
+    }
+    return "unknown";
+}
+
+GJSmartTemplate* activeSmartTemplate() {
+    return GameLevelManager::get()->m_smartTemplate;
+}
+
+const matjson::Value* findCategory(int templateID, ExtendedType type) {
+    const auto& cat = Mod::get()->getSaveContainerConst()[kSavedTemplatesKey][std::to_string(templateID)][extendedTypeKey(type)];
+    return cat.isObject() ? &cat : nullptr;
+}
+
+std::optional<ExtendedTemplate> loadExtendedTemplate(int templateID, ExtendedType type) {
+    const auto* catPtr = findCategory(templateID, type);
+    if (!catPtr) {
+        return std::nullopt;
+    }
+    const auto& cat = *catPtr;
+    auto segments = cat["segments"].as<std::vector<std::string>>().unwrapOrDefault();
+    if (segments.empty()) {
+        return std::nullopt;
+    }
+
+    return ExtendedTemplate{
+        .segments = std::move(segments),
+        .baseRot = cat["rot"].as<int>().unwrapOr(0),
+        .baseFlipX = cat["flipX"].as<bool>().unwrapOr(false),
+        .baseFlipY = cat["flipY"].as<bool>().unwrapOr(false),
+    };
+}
+
+void saveExtendedTemplate(int templateID, ExtendedType type, const ExtendedTemplate& tpl) {
+    auto saved = Mod::get()->getSavedValue<matjson::Value>(kSavedTemplatesKey);
+    if (!saved.isObject()) {
+        saved = matjson::Value::object();
+    }
+    const auto tplKey = std::to_string(templateID);
+    if (!saved[tplKey].isObject()) {
+        saved[tplKey] = matjson::Value::object();
+    }
+    saved[tplKey].set(extendedTypeKey(type), matjson::makeObject({
+        {"rot", tpl.baseRot},
+        {"flipX", tpl.baseFlipX},
+        {"flipY", tpl.baseFlipY},
+        {"segments", tpl.segments},
+    }));
+    Mod::get()->setSavedValue(kSavedTemplatesKey, saved);
+    (void)Mod::get()->saveData();
+}
 
 std::optional<ExtendedType> extendedTypeForID(int objectID) {
     switch (objectID) {
@@ -383,6 +459,12 @@ void captureExtendedDecoration() {
         return;
     }
 
+    auto* smartTemplate = activeSmartTemplate();
+    if (!smartTemplate) {
+        Notification::create("Select a Smart Template first", NotificationIcon::Warning)->show();
+        return;
+    }
+
     auto selectedObjects = Ref(editorUI->getSelectedObjects());
     if (selectedObjects->count() < 2) {
         Notification::create("Select 1 supported object and its decoration", NotificationIcon::Warning)->show();
@@ -426,26 +508,91 @@ void captureExtendedDecoration() {
         tpl.segments.push_back(*seg);
     }
 
+    saveExtendedTemplate(smartTemplate->m_nameIndex, anchor->type, tpl);
     Notification::create(
         fmt::format("Captured {} decoration ({} objects)", extendedTypeName(anchor->type), tpl.segments.size()),
         NotificationIcon::Info
     )->show();
-    g_extendedTemplates[static_cast<std::size_t>(anchor->type)] = std::move(tpl);
 }
 
-std::size_t extendedTemplateObjectCount(ExtendedType type) {
-    return g_extendedTemplates[static_cast<std::size_t>(type)].segments.size();
+void clearExtendedTemplates(int templateID) {
+    const auto key = std::to_string(templateID);
+    if (!Mod::get()->getSaveContainerConst()[kSavedTemplatesKey].contains(key)) {
+        return;
+    }
+    auto saved = Mod::get()->getSavedValue<matjson::Value>(kSavedTemplatesKey);
+    saved.erase(key);
+    Mod::get()->setSavedValue(kSavedTemplatesKey, saved);
+    (void)Mod::get()->saveData();
+}
+
+void pruneExtendedTemplates(CCArray* smartTemplates) {
+    // null doesn't mean empty
+    if (!smartTemplates) {
+        return;
+    }
+    const auto& current = Mod::get()->getSaveContainerConst()[kSavedTemplatesKey];
+
+    std::vector<std::string> validKeys;
+    validKeys.reserve(smartTemplates->count());
+    for (auto* tpl : CCArrayExt<GJSmartTemplate*, false>(smartTemplates)) {
+        if (tpl) {
+            validKeys.push_back(std::to_string(tpl->m_nameIndex));
+        }
+    }
+
+    std::vector<std::string> staleKeys;
+    for (const auto& entry : current) {
+        if (const auto key = entry.getKey()) {
+            if (std::ranges::find(validKeys, *key) == validKeys.end()) {
+                staleKeys.push_back(*key);
+            }
+        }
+    }
+    if (staleKeys.empty()) {
+        return;
+    }
+    auto saved = Mod::get()->getSavedValue<matjson::Value>(kSavedTemplatesKey);
+    for (const auto& key : staleKeys) {
+        saved.erase(key);
+    }
+    Mod::get()->setSavedValue(kSavedTemplatesKey, saved);
+    (void)Mod::get()->saveData();
+}
+
+std::array<std::size_t, 18> extendedTemplateObjectCounts() {
+    std::array<std::size_t, 18> counts{};
+    if (auto* smartTemplate = activeSmartTemplate()) {
+        for (std::size_t i = 0; i < counts.size(); ++i) {
+            if (const auto* cat = findCategory(smartTemplate->m_nameIndex, static_cast<ExtendedType>(i))) {
+                counts[i] = (*cat)["segments"].size();
+            }
+        }
+    }
+    return counts;
 }
 
 CCArray* pasteExtendedDecoration(const std::vector<ExtendedTarget>& targets) {
+    auto* smartTemplate = activeSmartTemplate();
+    if (!smartTemplate) {
+        return nullptr;
+    }
+
+    std::array<std::optional<ExtendedTemplate>, 18> loaded;
     std::vector<VariantCache> variants;
     std::string combinedSave;
     std::size_t expectedObjects = 0;
 
     for (const auto& target : targets) {
-        const auto& tpl = g_extendedTemplates[static_cast<std::size_t>(target.type)];
-        const auto tf = computeRelativeTransform(tpl, target);
-        const auto* segments = getVariantSegments(variants, target.type, tpl, tf);
+        auto& slot = loaded[static_cast<std::size_t>(target.type)];
+        if (!slot) {
+            slot = loadExtendedTemplate(smartTemplate->m_nameIndex, target.type);
+            if (!slot) {
+                return nullptr;
+            }
+        }
+        const auto tf = computeRelativeTransform(*slot, target);
+        const auto* segments = getVariantSegments(variants, target.type, *slot, tf);
         if (!segments) {
             return nullptr;
         }

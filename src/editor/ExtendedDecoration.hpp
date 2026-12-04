@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cocos2d.h>
 #include <cstddef>
 #include <vector>
@@ -37,7 +38,9 @@ struct ExtendedTarget {
 
 std::vector<ExtendedTarget> recognizeExtendedTargets(cocos2d::CCArray* objects);
 void captureExtendedDecoration();
-std::size_t extendedTemplateObjectCount(ExtendedType type);
+void clearExtendedTemplates(int templateID);
+void pruneExtendedTemplates(cocos2d::CCArray* smartTemplates);
+std::array<std::size_t, 18> extendedTemplateObjectCounts();
 cocos2d::CCArray* pasteExtendedDecoration(const std::vector<ExtendedTarget>& targets);
 void removeObjectsWithoutUndo(cocos2d::CCArray* objects);
 bool verifyPastedObjects(cocos2d::CCArray* pasted, std::size_t expectedCount);
