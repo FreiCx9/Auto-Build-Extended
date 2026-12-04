@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -28,6 +29,7 @@ namespace autobuild {
 namespace {
 
 constexpr CCPoint kBakeAnchor{500.f, 500.f};
+constexpr float kCaptureZone = 100.f;
 constexpr std::string_view kSavedTemplatesKey = "extended-templates";
 
 struct RelativeTransform {
@@ -103,7 +105,7 @@ std::optional<ExtendedTemplate> loadExtendedTemplate(int templateID, ExtendedTyp
     };
 }
 
-void saveExtendedTemplate(int templateID, ExtendedType type, const ExtendedTemplate& tpl) {
+void saveExtendedTemplates(int templateID, const std::vector<std::pair<ExtendedType, ExtendedTemplate>>& entries) {
     auto saved = Mod::get()->getSavedValue<matjson::Value>(kSavedTemplatesKey);
     if (!saved.isObject()) {
         saved = matjson::Value::object();
@@ -112,12 +114,14 @@ void saveExtendedTemplate(int templateID, ExtendedType type, const ExtendedTempl
     if (!saved[tplKey].isObject()) {
         saved[tplKey] = matjson::Value::object();
     }
-    saved[tplKey].set(extendedTypeKey(type), matjson::makeObject({
-        {"rot", tpl.baseRot},
-        {"flipX", tpl.baseFlipX},
-        {"flipY", tpl.baseFlipY},
-        {"segments", tpl.segments},
-    }));
+    for (const auto& [type, tpl] : entries) {
+        saved[tplKey].set(extendedTypeKey(type), matjson::makeObject({
+            {"rot", tpl.baseRot},
+            {"flipX", tpl.baseFlipX},
+            {"flipY", tpl.baseFlipY},
+            {"segments", tpl.segments},
+        }));
+    }
     Mod::get()->setSavedValue(kSavedTemplatesKey, saved);
     (void)Mod::get()->saveData();
 }
@@ -205,30 +209,6 @@ std::optional<ExtendedType> extendedTypeForID(int objectID) {
     default:
         return std::nullopt;
     }
-}
-
-const char* extendedTypeName(ExtendedType type) {
-    switch (type) {
-    case ExtendedType::SpikeFull: return "full spike";
-    case ExtendedType::SpikeFlat: return "flat spike";
-    case ExtendedType::SpikeMedium: return "medium spike";
-    case ExtendedType::SpikeSmall: return "small spike";
-    case ExtendedType::SawLarge: return "large saw";
-    case ExtendedType::SawMedium: return "medium saw";
-    case ExtendedType::SawSmall: return "small saw";
-    case ExtendedType::Orb: return "orb";
-    case ExtendedType::GravityPortal: return "gravity portal";
-    case ExtendedType::GameModePortal: return "game mode portal";
-    case ExtendedType::SizePortal: return "size portal";
-    case ExtendedType::SpeedSlow: return "slow speed portal";
-    case ExtendedType::SpeedNormal: return "normal speed portal";
-    case ExtendedType::SpeedFast: return "fast speed portal";
-    case ExtendedType::SpeedFaster: return "faster speed portal";
-    case ExtendedType::SpeedFastest: return "fastest speed portal";
-    case ExtendedType::DualPortal: return "dual portal";
-    case ExtendedType::MirrorPortal: return "mirror portal";
-    }
-    return "object";
 }
 
 RelativeTransform computeRelativeTransform(
@@ -471,17 +451,16 @@ void captureExtendedDecoration() {
         return;
     }
 
-    std::optional<ExtendedTarget> anchor;
+    std::vector<ExtendedTarget> anchors;
     std::vector<GameObject*> decoNodes;
-    decoNodes.reserve(selectedObjects->count());
-
+    bool hasNativeSmart = false;
     for (auto* obj : CCArrayExt<GameObject*, false>(selectedObjects)) {
         if (const auto target = recognizeExtendedTarget(obj)) {
-            if (anchor) {
-                Notification::create("Select 1 supported object and its decoration", NotificationIcon::Warning)->show();
-                return;
-            }
-            anchor = *target;
+            anchors.push_back(*target);
+            continue;
+        }
+        if (obj->m_classType == GameObjectClassType::Smart) {
+            hasNativeSmart = true;
             continue;
         }
         if (isAllowedDecoObject(obj)) {
@@ -489,28 +468,73 @@ void captureExtendedDecoration() {
         }
     }
 
-    if (!anchor || decoNodes.empty()) {
+    if (anchors.empty() || decoNodes.empty()) {
         Notification::create("Select 1 supported object and its decoration", NotificationIcon::Warning)->show();
         return;
     }
 
-    ExtendedTemplate tpl;
-    tpl.baseRot = anchor->rotation;
-    tpl.baseFlipX = anchor->flipX;
-    tpl.baseFlipY = anchor->flipY;
-    tpl.segments.reserve(decoNodes.size());
-    for (auto* obj : decoNodes) {
-        const auto seg = shiftObjectString(obj->getSaveString(editorLayer), -anchor->pos.x, -anchor->pos.y);
-        if (!seg) {
-            Notification::create("Could not capture decoration", NotificationIcon::Warning)->show();
-            return;
+    for (std::size_t i = 0; i < anchors.size(); ++i) {
+        for (std::size_t j = i + 1; j < anchors.size(); ++j) {
+            if (anchors[i].type == anchors[j].type) {
+                Notification::create("Ambiguous selection", NotificationIcon::Warning)->show();
+                return;
+            }
         }
-        tpl.segments.push_back(*seg);
     }
 
-    saveExtendedTemplate(smartTemplate->m_nameIndex, anchor->type, tpl);
+    const bool useZone = anchors.size() > 1 || hasNativeSmart;
+
+    std::vector<std::vector<GameObject*>> buckets(anchors.size());
+    for (auto* deco : decoNodes) {
+        std::size_t owner = buckets.size();
+        int matches = 0;
+        for (std::size_t i = 0; i < anchors.size(); ++i) {
+            if (!useZone ||
+                (std::abs(deco->getPositionX() - anchors[i].pos.x) <= kCaptureZone &&
+                 std::abs(deco->getPositionY() - anchors[i].pos.y) <= kCaptureZone)) {
+                ++matches;
+                owner = i;
+            }
+        }
+        if (matches > 1) {
+            Notification::create("Ambiguous selection", NotificationIcon::Warning)->show();
+            return;
+        }
+        if (matches == 1) {
+            buckets[owner].push_back(deco);
+        }
+    }
+
+    std::vector<std::pair<ExtendedType, ExtendedTemplate>> toSave;
+    for (std::size_t i = 0; i < anchors.size(); ++i) {
+        // keep the old template if empty
+        if (buckets[i].empty()) {
+            continue;
+        }
+        ExtendedTemplate tpl;
+        tpl.baseRot = anchors[i].rotation;
+        tpl.baseFlipX = anchors[i].flipX;
+        tpl.baseFlipY = anchors[i].flipY;
+        tpl.segments.reserve(buckets[i].size());
+        for (auto* obj : buckets[i]) {
+            const auto seg = shiftObjectString(obj->getSaveString(editorLayer), -anchors[i].pos.x, -anchors[i].pos.y);
+            if (!seg) {
+                Notification::create("Could not capture decoration", NotificationIcon::Warning)->show();
+                return;
+            }
+            tpl.segments.push_back(*seg);
+        }
+        toSave.emplace_back(anchors[i].type, std::move(tpl));
+    }
+
+    if (toSave.empty()) {
+        Notification::create("No decoration captured", NotificationIcon::Warning)->show();
+        return;
+    }
+
+    saveExtendedTemplates(smartTemplate->m_nameIndex, toSave);
     Notification::create(
-        fmt::format("Captured {} decoration ({} objects)", extendedTypeName(anchor->type), tpl.segments.size()),
+        fmt::format("Captured {} {}", toSave.size(), toSave.size() == 1 ? "category" : "categories"),
         NotificationIcon::Info
     )->show();
 }

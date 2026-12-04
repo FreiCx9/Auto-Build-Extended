@@ -32,7 +32,7 @@ class $modify(AutoBuildSmartTemplateLayer, SetupSmartTemplateLayer) {
 
         if (target) {
             auto* templates = GameLevelManager::get()->m_smartTemplates;
-            if (!templates || !templates->containsObject(target)) {
+            if (templates && !templates->containsObject(target)) {
                 autobuild::clearExtendedTemplates(target->m_nameIndex);
             }
         }

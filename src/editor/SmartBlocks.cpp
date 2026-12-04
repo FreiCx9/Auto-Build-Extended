@@ -366,14 +366,14 @@ bool pasteTemplateBase() {
 
     if (createdCount < expectedCount) {
         Notification::create(
-            fmt::format("Pasted only {} of {} smart blocks", createdCount, expectedCount),
+            fmt::format("Pasted only {} of {} objects", createdCount, expectedCount),
             NotificationIcon::Warning
         )->show();
         return false;
     }
 
     Notification::create(
-        fmt::format("Pasted template base ({} smart blocks)", createdCount),
+        fmt::format("Pasted template base ({} objects)", createdCount),
         NotificationIcon::Info
     )->show();
     return true;
