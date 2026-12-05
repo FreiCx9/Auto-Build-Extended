@@ -34,6 +34,7 @@ std::optional<SmartTarget> normalizeSmartBlock(GameObject* obj);
 std::vector<SmartTarget> recognizeSmartTargets(cocos2d::CCArray* objects);
 bool placeSmartBlocks();
 bool pasteTemplateBase();
+bool pasteActiveTemplate();
 void restoreUndoHistory(cocos2d::CCArray* priorUndo, cocos2d::CCArray* priorRedo = nullptr);
 
 }

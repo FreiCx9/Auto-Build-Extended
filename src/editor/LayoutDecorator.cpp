@@ -10,6 +10,7 @@
 #include <Geode/binding/LevelEditorLayer.hpp>
 #include <Geode/binding/SmartGameObject.hpp>
 #include <Geode/binding/UndoObject.hpp>
+#include <Geode/loader/Mod.hpp>
 #include <Geode/ui/Notification.hpp>
 #include <Geode/utils/cocos.hpp>
 #include <fmt/format.h>
@@ -124,6 +125,7 @@ std::size_t pruneExistingDuplicates(CCArray* generatedObjects) {
 NativePassResult runNativePass(
     bool hasSelection,
     const std::vector<SmartTarget>& targets,
+    bool useNearby,
     CCArray* priorUndo
 ) {
     auto* editorLayer = LevelEditorLayer::get();
@@ -164,7 +166,24 @@ NativePassResult runNativePass(
     std::vector<SmartTarget> neighborRefs;
     if (hasSelection) {
         std::sort(existingSmartKeys.begin(), existingSmartKeys.end(), lessSmartTarget);
+        existingSmartKeys.erase(
+            std::unique(existingSmartKeys.begin(), existingSmartKeys.end(), [](const SmartTarget& a, const SmartTarget& b) {
+                return !lessSmartTarget(a, b) && !lessSmartTarget(b, a);
+            }),
+            existingSmartKeys.end()
+        );
+        if (!useNearby) {
+            for (const auto& existing : existingSmartKeys) {
+                if ((existing.smartID == 2895) == (targets[0].smartID == 2895) &&
+                    !findSmartTargetIndex(targets, existing)) {
+                    neighborRefs.push_back(existing);
+                }
+            }
+        }
         for (const auto& nearby : recognizeSmartTargets(contextObjects)) {
+            if (!useNearby && (nearby.smartID == 2895) != (targets[0].smartID == 2895)) {
+                continue;
+            }
             if (!findSmartTargetIndex(targets, nearby) &&
                 !std::binary_search(existingSmartKeys.begin(), existingSmartKeys.end(), nearby, lessSmartTarget)) {
                 neighborRefs.push_back(nearby);
@@ -187,7 +206,7 @@ NativePassResult runNativePass(
     editorUI->createSmartObjectsFromTemplate(
         GameLevelManager::get()->m_smartTemplate,
         buildSmartObjects,
-        true,
+        useNearby,
         true,
         false,
         false
@@ -223,6 +242,10 @@ DecorateResult decorateEditorLayout(bool ignoreWarning) {
 
     auto selectedObjects = Ref(editorUI->getSelectedObjects());
     const bool hasSelection = selectedObjects->count() > 0;
+    if (!hasSelection && !Mod::get()->getSettingValue<bool>("entire-level")) {
+        Notification::create("Select some objects first", NotificationIcon::Warning)->show();
+        return {};
+    }
     auto* sourceObjects = hasSelection ? selectedObjects.data() : editorLayer->m_objects;
 
     const auto recognized = recognizeSmartTargets(sourceObjects);
@@ -266,13 +289,55 @@ DecorateResult decorateEditorLayout(bool ignoreWarning) {
     std::size_t totalDupes = 0;
 
     if (wantBlocks) {
-        const auto native = runNativePass(hasSelection, recognized, priorUndo);
-        if (!native.ok) {
-            restoreHistoryAndSelection(editorUI, priorUndo, priorRedo, selectedObjects);
-            return {};
+        const bool connectSlopes = Mod::get()->getSettingValue<bool>("connect-slopes-to-blocks");
+        if (connectSlopes) {
+            const auto native = runNativePass(hasSelection, recognized, true, priorUndo);
+            if (!native.ok) {
+                restoreHistoryAndSelection(editorUI, priorUndo, priorRedo, selectedObjects);
+                return {};
+            }
+            finalUndo = native.undo;
+            totalDupes += native.dupes;
+        } else {
+            std::vector<SmartTarget> blockTargets;
+            std::vector<SmartTarget> slopeTargets;
+            for (const auto& t : recognized) {
+                if (t.smartID == 2895) {
+                    blockTargets.push_back(t);
+                } else {
+                    slopeTargets.push_back(t);
+                }
+            }
+            if (!blockTargets.empty()) {
+                const auto blockPass = runNativePass(hasSelection, blockTargets, false, priorUndo);
+                if (!blockPass.ok) {
+                    restoreHistoryAndSelection(editorUI, priorUndo, priorRedo, selectedObjects);
+                    return {};
+                }
+                finalUndo = blockPass.undo;
+                totalDupes += blockPass.dupes;
+            }
+            if (!slopeTargets.empty()) {
+                auto slopePrior = Ref(editorLayer->m_undoObjects->shallowCopy());
+                const auto slopePass = runNativePass(hasSelection, slopeTargets, false, slopePrior);
+                if (!slopePass.ok) {
+                    if (finalUndo) {
+                        removeObjectsWithoutUndo(finalUndo->m_objects);
+                    }
+                    restoreHistoryAndSelection(editorUI, priorUndo, priorRedo, selectedObjects);
+                    return {};
+                }
+                totalDupes += slopePass.dupes;
+                if (slopePass.undo) {
+                    if (finalUndo) {
+                        finalUndo->m_objects->addObjectsFromArray(slopePass.undo->m_objects);
+                        editorLayer->m_undoObjects->removeObject(slopePass.undo);
+                    } else {
+                        finalUndo = slopePass.undo;
+                    }
+                }
+            }
         }
-        finalUndo = native.undo;
-        totalDupes += native.dupes;
     }
 
     const bool createdByNative = finalUndo != nullptr;

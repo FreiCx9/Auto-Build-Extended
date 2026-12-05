@@ -1,4 +1,5 @@
 #include "editor/ExtendedDecoration.hpp"
+#include "editor/SmartBlocks.hpp"
 
 #include <Geode/binding/EditorUI.hpp>
 #include <Geode/binding/FLAlertLayer.hpp>
@@ -79,6 +80,16 @@ class $modify(AutoBuildSmartBlockLayer, SetupSmartBlockLayer) {
         SetupSmartBlockLayer::onCreateTemplate(sender);
         if (GameLevelManager::get()->m_smartTemplate) {
             autobuild::captureExtendedDecoration(selected, true);
+        }
+    }
+
+    void onPasteTemplate(CCObject* sender) {
+        if (!LevelEditorLayer::get() || !EditorUI::get()) {
+            SetupSmartBlockLayer::onPasteTemplate(sender);
+            return;
+        }
+        if (autobuild::pasteActiveTemplate()) {
+            this->onClose(nullptr);
         }
     }
 };

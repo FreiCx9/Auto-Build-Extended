@@ -15,5 +15,19 @@
 		"files": [
 			"resources/template-base.txt"
 		]
+	},
+	"settings": {
+		"entire-level": {
+			"type": "bool",
+			"name": "Use entire level if nothing is selected",
+			"description": "Apply Decorate Layout and Place Smart Blocks to supported objects across the level when nothing is selected.",
+			"default": false
+		},
+		"connect-slopes-to-blocks": {
+			"type": "bool",
+			"name": "Connect Slopes to Blocks",
+			"description": "Treat slopes and solid blocks as connected when generating decoration.",
+			"default": true
+		}
 	}
 }

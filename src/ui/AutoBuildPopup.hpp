@@ -17,6 +17,7 @@ protected:
     void onPlaceSmartBlocks(cocos2d::CCObject*);
     void onPasteTemplateBase(cocos2d::CCObject*);
     void onOpenNativeAutoBuild(cocos2d::CCObject*);
+    void onOpenSettings(cocos2d::CCObject*);
 
 public:
     static AutoBuildPopup* create();

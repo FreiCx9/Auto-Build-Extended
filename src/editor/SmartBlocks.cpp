@@ -1,9 +1,13 @@
 #include "editor/SmartBlocks.hpp"
+#include "editor/ExtendedDecoration.hpp"
 #include "utils/ObjectString.hpp"
 
 #include <Geode/binding/EditorUI.hpp>
+#include <Geode/binding/GameLevelManager.hpp>
 #include <Geode/binding/GameObject.hpp>
+#include <Geode/binding/GJSmartTemplate.hpp>
 #include <Geode/binding/LevelEditorLayer.hpp>
+#include <Geode/binding/UndoObject.hpp>
 #include <Geode/loader/Mod.hpp>
 #include <Geode/ui/Notification.hpp>
 #include <Geode/utils/file.hpp>
@@ -259,6 +263,10 @@ bool placeSmartBlocks() {
     }
 
     auto selectedObjects = Ref(editorUI->getSelectedObjects());
+    if (selectedObjects->count() == 0 && !Mod::get()->getSettingValue<bool>("entire-level")) {
+        Notification::create("Select some objects first", NotificationIcon::Warning)->show();
+        return false;
+    }
     auto* sourceObjects = selectedObjects->count() > 0 ? selectedObjects.data() : editorLayer->m_objects;
     const auto targets = recognizeSmartTargets(sourceObjects);
     if (targets.empty()) {
@@ -319,12 +327,20 @@ bool placeSmartBlocks() {
     return true;
 }
 
-bool pasteTemplateBase() {
+namespace {
+
+struct PastedBase {
+    Ref<CCArray> objects;
+    Ref<CCArray> priorUndo;
+    Ref<CCArray> priorRedo;
+};
+
+std::optional<PastedBase> pasteTemplateBaseObjects() {
     auto* editorLayer = LevelEditorLayer::get();
     auto* editorUI = EditorUI::get();
     if (editorLayer->m_playbackMode != PlaybackMode::Not) {
         Notification::create("Stop playtest first", NotificationIcon::Warning)->show();
-        return false;
+        return std::nullopt;
     }
 
     auto saveString = file::readString(
@@ -333,7 +349,7 @@ bool pasteTemplateBase() {
     const auto expectedCount = static_cast<std::size_t>(std::ranges::count(saveString, ';'));
     if (expectedCount == 0) {
         Notification::create("Could not load template base", NotificationIcon::Error)->show();
-        return false;
+        return std::nullopt;
     }
 
     auto priorUndo = Ref(editorLayer->m_undoObjects->shallowCopy());
@@ -341,15 +357,14 @@ bool pasteTemplateBase() {
 
     auto* pasted = editorUI->pasteObjects(std::move(saveString), false, false);
     if (!pasted) {
-        return false;
+        return std::nullopt;
     }
 
-    const auto createdCount = static_cast<std::size_t>(pasted->count());
-    if (createdCount == 0) {
+    if (pasted->count() == 0) {
         restoreUndoHistory(priorUndo, priorRedo);
         editorUI->updateButtons();
         Notification::create("Could not paste template base", NotificationIcon::Warning)->show();
-        return false;
+        return std::nullopt;
     }
 
     const auto winSize = CCDirector::get()->getWinSize();
@@ -360,22 +375,104 @@ bool pasteTemplateBase() {
     const auto worldCenter = editorLayer->m_objectLayer->convertToNodeSpace(screenCenter);
     editorUI->repositionObjectsToCenter(pasted, editorUI->getGridSnappedPos(worldCenter), false);
 
-    editorLayer->m_buildStats.noteAction();
-    editorUI->updateButtons();
-    editorUI->updateObjectInfoLabel();
-
+    const auto createdCount = static_cast<std::size_t>(pasted->count());
     if (createdCount < expectedCount) {
+        editorLayer->m_buildStats.noteAction();
+        editorUI->updateButtons();
+        editorUI->updateObjectInfoLabel();
         Notification::create(
             fmt::format("Pasted only {} of {} objects", createdCount, expectedCount),
             NotificationIcon::Warning
         )->show();
+        return std::nullopt;
+    }
+
+    return PastedBase{
+        .objects = Ref(pasted),
+        .priorUndo = priorUndo,
+        .priorRedo = priorRedo,
+    };
+}
+
+}
+
+bool pasteTemplateBase() {
+    const auto base = pasteTemplateBaseObjects();
+    if (!base) {
         return false;
     }
 
+    auto* editorLayer = LevelEditorLayer::get();
+    auto* editorUI = EditorUI::get();
+    editorLayer->m_buildStats.noteAction();
+    editorUI->updateButtons();
+    editorUI->updateObjectInfoLabel();
+
     Notification::create(
-        fmt::format("Pasted template base ({} objects)", createdCount),
+        fmt::format("Pasted template base ({} objects)", base->objects->count()),
         NotificationIcon::Info
     )->show();
+    return true;
+}
+
+bool pasteActiveTemplate() {
+    const auto base = pasteTemplateBaseObjects();
+    if (!base) {
+        return false;
+    }
+
+    auto* editorLayer = LevelEditorLayer::get();
+    auto* editorUI = EditorUI::get();
+    auto* baseUndo = static_cast<UndoObject*>(editorLayer->m_undoObjects->lastObject());
+    auto extendedTargets = recognizeExtendedTargets(base->objects);
+
+    if (auto* smartTemplate = GameLevelManager::get()->m_smartTemplate) {
+        if (smartTemplate->m_prefabArrays && smartTemplate->m_prefabArrays->count() > 0) {
+            auto* smartObjects = CCArray::create();
+            for (auto* obj : CCArrayExt<GameObject*, false>(base->objects)) {
+                if (obj->m_classType == GameObjectClassType::Smart) {
+                    smartObjects->addObject(obj);
+                }
+            }
+            editorUI->createSmartObjectsFromTemplate(smartTemplate, smartObjects, false, true, true, false);
+            auto* lastUndo = static_cast<UndoObject*>(editorLayer->m_undoObjects->lastObject());
+            if (lastUndo && lastUndo != baseUndo) {
+                if (lastUndo->m_objects && baseUndo && baseUndo->m_objects) {
+                    baseUndo->m_objects->addObjectsFromArray(lastUndo->m_objects);
+                }
+                editorLayer->m_undoObjects->removeLastObject();
+            }
+        }
+
+        const auto counts = extendedTemplateObjectCounts();
+        std::erase_if(extendedTargets, [&](const ExtendedTarget& target) {
+            return counts[static_cast<std::size_t>(target.type)] == 0;
+        });
+
+        if (!extendedTargets.empty()) {
+            auto* extPasted = pasteExtendedDecoration(extendedTargets);
+            if (!extPasted) {
+                if (baseUndo && baseUndo->m_objects) {
+                    removeObjectsWithoutUndo(baseUndo->m_objects);
+                }
+                restoreUndoHistory(base->priorUndo, base->priorRedo);
+                editorUI->updateButtons();
+                return false;
+            }
+            if (baseUndo && baseUndo->m_objects) {
+                baseUndo->m_objects->addObjectsFromArray(extPasted);
+            }
+        }
+    }
+
+    if (baseUndo && baseUndo->m_objects) {
+        editorUI->deselectAll();
+        editorUI->selectObjects(baseUndo->m_objects, true);
+    }
+    editorLayer->m_buildStats.noteAction();
+    editorUI->updateButtons();
+    editorUI->updateSelectionUI();
+    editorUI->updateObjectInfoLabel();
     return true;
 }
 

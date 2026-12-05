@@ -7,6 +7,8 @@
 #include <Geode/binding/GameObject.hpp>
 #include <Geode/binding/SetupSmartBlockLayer.hpp>
 #include <Geode/binding/SmartGameObject.hpp>
+#include <Geode/loader/Mod.hpp>
+#include <Geode/ui/GeodeUI.hpp>
 #include <Geode/utils/cocos.hpp>
 
 using namespace geode::prelude;
@@ -45,6 +47,13 @@ bool AutoBuildPopup::init() {
 
     menu->updateLayout();
     m_mainLayer->addChildAtPosition(menu, Anchor::Center, panelOffset);
+
+    if (auto* settingsSprite = CCSprite::createWithSpriteFrameName("GJ_optionsBtn_001.png")) {
+        settingsSprite->setScale(0.55f);
+        auto* settingsButton = CCMenuItemSpriteExtra::create(settingsSprite, this, menu_selector(AutoBuildPopup::onOpenSettings));
+        settingsButton->setID("settings-button"_spr);
+        m_buttonMenu->addChildAtPosition(settingsButton, Anchor::BottomRight, {-4.f, 4.f});
+    }
     return true;
 }
 
@@ -134,6 +143,10 @@ void AutoBuildPopup::onOpenNativeAutoBuild(CCObject*) {
     if (layer) {
         layer->show();
     }
+}
+
+void AutoBuildPopup::onOpenSettings(CCObject*) {
+    geode::openSettingsPopup(Mod::get());
 }
 
 AutoBuildPopup* AutoBuildPopup::create() {
