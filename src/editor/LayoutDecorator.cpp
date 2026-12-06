@@ -340,7 +340,9 @@ DecorateResult decorateEditorLayout(bool ignoreWarning) {
                 if (slopePass.undo) {
                     if (finalUndo) {
                         finalUndo->m_objects->addObjectsFromArray(slopePass.undo->m_objects);
-                        editorLayer->m_undoObjects->removeObject(slopePass.undo);
+                        Ref<UndoObject> mergedUndo = finalUndo;
+                        restoreUndoHistory(priorUndo);
+                        editorLayer->addToUndoList(mergedUndo, false);
                     } else {
                         finalUndo = slopePass.undo;
                     }

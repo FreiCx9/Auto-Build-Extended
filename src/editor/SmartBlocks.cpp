@@ -541,7 +541,13 @@ bool pasteActiveTemplate() {
                 if (lastUndo->m_objects && baseUndo && baseUndo->m_objects) {
                     baseUndo->m_objects->addObjectsFromArray(lastUndo->m_objects);
                 }
-                editorLayer->m_undoObjects->removeLastObject();
+                if (baseUndo) {
+                    Ref<UndoObject> mergedUndo = baseUndo;
+                    restoreUndoHistory(base->priorUndo);
+                    editorLayer->addToUndoList(mergedUndo, false);
+                } else {
+                    editorLayer->m_undoObjects->removeLastObject();
+                }
             }
         }
 
