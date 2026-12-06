@@ -5,9 +5,11 @@
 #include <cstddef>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 class GameObject;
+class SmartGameObject;
 
 namespace autobuild {
 
@@ -30,6 +32,7 @@ std::string serializeSmartTargets(
     bool referenceOnly = false
 );
 geode::Ref<cocos2d::CCArray> collectNearbyObjects(const std::vector<SmartTarget>& targets);
+std::vector<std::pair<SmartGameObject*, bool>> appendNearbySmartRefs(cocos2d::CCArray* buildObjects);
 std::optional<SmartTarget> normalizeSmartBlock(GameObject* obj);
 std::vector<SmartTarget> recognizeSmartTargets(cocos2d::CCArray* objects);
 bool placeSmartBlocks();

@@ -7,7 +7,19 @@
 	"name": "Auto Build Extended",
 	"version": "v0.1.0",
 	"developer": "FreiCx9",
-	"description": "Extends Geometry Dash's Auto build system to decorate layouts automatically using templates.",
+	"description": "Decorate layouts using an extended version of Auto Build.",
+	"tags": [
+		"editor",
+		"utility",
+		"enhancement"
+	],
+	"links": {
+		"source": "https://github.com/FreiCx9/Auto-Build-Extended"
+	},
+	"issues": {
+		"info": "Report bugs on GitHub Issues.",
+		"url": "https://github.com/FreiCx9/Auto-Build-Extended/issues"
+	},
 	"dependencies": {
 		"geode.node-ids": ">=1.24.0"
 	},

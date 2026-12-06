@@ -7,6 +7,7 @@
 #include <Geode/binding/GameObject.hpp>
 #include <Geode/binding/GJSmartTemplate.hpp>
 #include <Geode/binding/LevelEditorLayer.hpp>
+#include <Geode/binding/SmartGameObject.hpp>
 #include <Geode/binding/UndoObject.hpp>
 #include <Geode/loader/Mod.hpp>
 #include <Geode/ui/Notification.hpp>
@@ -16,6 +17,8 @@
 #include <algorithm>
 #include <cmath>
 #include <set>
+#include <unordered_map>
+#include <unordered_set>
 #include <utility>
 
 using namespace geode::prelude;
@@ -204,6 +207,104 @@ Ref<CCArray> collectNearbyObjects(const std::vector<SmartTarget>& targets) {
     }
 
     return out;
+}
+
+// some editor mods hook objectsInRect and make native nearby search slow,
+// so collect neighbor refs here using 100-unit grid and scan order
+std::vector<std::pair<SmartGameObject*, bool>> appendNearbySmartRefs(CCArray* buildObjects) {
+    auto* editorLayer = LevelEditorLayer::get();
+    if (!editorLayer || !buildObjects || buildObjects->count() == 0) {
+        return {};
+    }
+
+    std::unordered_set<GameObject*> inBuild;
+    inBuild.reserve(buildObjects->count() * 2 + 16);
+    for (auto* obj : CCArrayExt<GameObject*, false>(buildObjects)) {
+        inBuild.insert(obj);
+    }
+
+    struct GridEntry {
+        SmartGameObject* obj = nullptr;
+        cocos2d::CCRect rect;
+    };
+    std::vector<GridEntry> entries;
+    std::unordered_map<unsigned long long, std::vector<std::size_t>> grid;
+
+    constexpr float kCellInv = 0.01f;
+    auto cellOf = [](float value) -> long long {
+        return value <= 0.f ? 0 : static_cast<long long>(value * kCellInv);
+    };
+    auto cellStart = [](float value) -> long long {
+        if (value <= 0.f) {
+            return 0;
+        }
+        const float shifted = value * kCellInv - 1.f;
+        return shifted <= 0.f ? 0 : static_cast<long long>(shifted);
+    };
+    auto cellEnd = [](float value) -> long long {
+        return value <= 0.f ? 1 : static_cast<long long>(value * kCellInv + 1.f);
+    };
+    auto cellKey = [](long long cx, long long cy) -> unsigned long long {
+        return (static_cast<unsigned long long>(cx) << 32) | static_cast<unsigned int>(cy);
+    };
+
+    for (auto* obj : CCArrayExt<GameObject*, false>(editorLayer->m_objects)) {
+        if (obj->m_classType != GameObjectClassType::Smart || inBuild.contains(obj)) {
+            continue;
+        }
+        const auto pos = obj->getPosition();
+        grid[cellKey(cellOf(pos.x), cellOf(pos.y))].push_back(entries.size());
+        entries.push_back({
+            static_cast<SmartGameObject*>(obj),
+            editorLayer->getObjectRect(obj, false, false),
+        });
+    }
+
+    std::vector<std::pair<SmartGameObject*, bool>> restore;
+    if (entries.empty()) {
+        return restore;
+    }
+
+    // native checks newly added refs too
+    for (unsigned int i = 0; i < buildObjects->count(); ++i) {
+        auto* obj = static_cast<SmartGameObject*>(buildObjects->objectAtIndex(i));
+        if (obj->m_objectID == 2896 || obj->m_objectID == 2897) {
+            obj->determineSlopeDirection();
+        }
+        const auto offset = GJSmartTemplate::offsetForObject(obj);
+        const auto pos = obj->getPosition();
+        const cocos2d::CCRect scanRect(
+            pos.x + offset.x - 37.5f,
+            pos.y + offset.y - 37.5f,
+            75.f,
+            75.f
+        );
+
+        const auto minX = cellStart(scanRect.origin.x);
+        const auto maxX = cellEnd(scanRect.origin.x + scanRect.size.width);
+        const auto minY = cellStart(scanRect.origin.y);
+        const auto maxY = cellEnd(scanRect.origin.y + scanRect.size.height);
+        for (auto cx = minX; cx <= maxX; ++cx) {
+            for (auto cy = minY; cy <= maxY; ++cy) {
+                const auto it = grid.find(cellKey(cx, cy));
+                if (it == grid.end()) {
+                    continue;
+                }
+                for (auto index : it->second) {
+                    auto& entry = entries[index];
+                    if (inBuild.contains(entry.obj) || !scanRect.intersectsRect(entry.rect)) {
+                        continue;
+                    }
+                    inBuild.insert(entry.obj);
+                    buildObjects->addObject(entry.obj);
+                    restore.emplace_back(entry.obj, entry.obj->m_referenceOnly);
+                    entry.obj->m_referenceOnly = true;
+                }
+            }
+        }
+    }
+
+    return restore;
 }
 
 std::optional<SmartTarget> normalizeSmartBlock(GameObject* obj) {

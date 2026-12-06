@@ -19,6 +19,7 @@
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 using namespace geode::prelude;
@@ -125,7 +126,7 @@ std::size_t pruneExistingDuplicates(CCArray* generatedObjects) {
 NativePassResult runNativePass(
     bool hasSelection,
     const std::vector<SmartTarget>& targets,
-    bool useNearby,
+    bool includeNearbyRefs,
     CCArray* priorUndo
 ) {
     auto* editorLayer = LevelEditorLayer::get();
@@ -172,7 +173,7 @@ NativePassResult runNativePass(
             }),
             existingSmartKeys.end()
         );
-        if (!useNearby) {
+        if (!includeNearbyRefs) {
             for (const auto& existing : existingSmartKeys) {
                 if ((existing.smartID == 2895) == (targets[0].smartID == 2895) &&
                     !findSmartTargetIndex(targets, existing)) {
@@ -181,7 +182,7 @@ NativePassResult runNativePass(
             }
         }
         for (const auto& nearby : recognizeSmartTargets(contextObjects)) {
-            if (!useNearby && (nearby.smartID == 2895) != (targets[0].smartID == 2895)) {
+            if (!includeNearbyRefs && (nearby.smartID == 2895) != (targets[0].smartID == 2895)) {
                 continue;
             }
             if (!findSmartTargetIndex(targets, nearby) &&
@@ -203,14 +204,22 @@ NativePassResult runNativePass(
         buildSmartObjects->addObjectsFromArray(pasted);
     }
 
+    const auto nearbyRestore = includeNearbyRefs
+        ? appendNearbySmartRefs(buildSmartObjects)
+        : std::vector<std::pair<SmartGameObject*, bool>>{};
+
     editorUI->createSmartObjectsFromTemplate(
         GameLevelManager::get()->m_smartTemplate,
         buildSmartObjects,
-        useNearby,
+        false,
         true,
         false,
         false
     );
+
+    for (const auto& [obj, wasReferenceOnly] : nearbyRestore) {
+        obj->m_referenceOnly = wasReferenceOnly;
+    }
 
     removeObjectsWithoutUndo(tempSmartObjects);
 

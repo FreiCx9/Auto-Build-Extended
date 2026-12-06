@@ -1,5 +1,4 @@
 #include "ui/AutoBuildPopup.hpp"
-#include "editor/ExtendedDecoration.hpp"
 #include "editor/LayoutDecorator.hpp"
 #include "editor/SmartBlocks.hpp"
 
