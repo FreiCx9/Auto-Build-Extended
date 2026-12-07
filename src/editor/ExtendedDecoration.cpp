@@ -589,8 +589,8 @@ void pruneExtendedTemplates(CCArray* smartTemplates) {
     (void)Mod::get()->saveData();
 }
 
-std::array<std::size_t, 18> extendedTemplateObjectCounts() {
-    std::array<std::size_t, 18> counts{};
+std::array<std::size_t, kExtendedCategoryCount> extendedTemplateObjectCounts() {
+    std::array<std::size_t, kExtendedCategoryCount> counts{};
     if (auto* smartTemplate = activeSmartTemplate()) {
         for (std::size_t i = 0; i < counts.size(); ++i) {
             if (const auto* cat = findCategory(smartTemplate->m_nameIndex, static_cast<ExtendedType>(i))) {
@@ -607,7 +607,7 @@ CCArray* pasteExtendedDecoration(const std::vector<ExtendedTarget>& targets) {
         return nullptr;
     }
 
-    std::array<std::optional<ExtendedTemplate>, 18> loaded;
+    std::array<std::optional<ExtendedTemplate>, kExtendedCategoryCount> loaded;
     std::vector<VariantCache> variants;
     std::string combinedSave;
     std::size_t expectedObjects = 0;

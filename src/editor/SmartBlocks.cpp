@@ -232,17 +232,13 @@ std::vector<std::pair<SmartGameObject*, bool>> appendNearbySmartRefs(CCArray* bu
 
     constexpr float kCellInv = 0.01f;
     auto cellOf = [](float value) -> long long {
-        return value <= 0.f ? 0 : static_cast<long long>(value * kCellInv);
+        return static_cast<long long>(std::floor(value * kCellInv));
     };
-    auto cellStart = [](float value) -> long long {
-        if (value <= 0.f) {
-            return 0;
-        }
-        const float shifted = value * kCellInv - 1.f;
-        return shifted <= 0.f ? 0 : static_cast<long long>(shifted);
+    auto cellStart = [cellOf](float value) -> long long {
+        return cellOf(value) - 1;
     };
-    auto cellEnd = [](float value) -> long long {
-        return value <= 0.f ? 1 : static_cast<long long>(value * kCellInv + 1.f);
+    auto cellEnd = [cellOf](float value) -> long long {
+        return cellOf(value) + 1;
     };
     auto cellKey = [](long long cx, long long cy) -> unsigned long long {
         return (static_cast<unsigned long long>(cx) << 32) | static_cast<unsigned int>(cy);
@@ -378,6 +374,9 @@ bool placeSmartBlocks() {
     std::vector<bool> exists(targets.size(), false);
     for (auto* obj : CCArrayExt<GameObject*, false>(editorLayer->m_objects)) {
         if (const auto norm = normalizeSmartBlock(obj)) {
+            if (static_cast<SmartGameObject*>(obj)->m_referenceOnly) {
+                continue;
+            }
             if (const auto idx = findSmartTargetIndex(targets, *norm)) {
                 exists[*idx] = true;
             }

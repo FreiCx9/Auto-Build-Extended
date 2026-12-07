@@ -28,6 +28,8 @@ enum class ExtendedType {
     MirrorPortal,
 };
 
+inline constexpr std::size_t kExtendedCategoryCount = 18;
+
 struct ExtendedTarget {
     ExtendedType type = ExtendedType::SpikeFull;
     cocos2d::CCPoint pos;
@@ -40,7 +42,7 @@ std::vector<ExtendedTarget> recognizeExtendedTargets(cocos2d::CCArray* objects);
 bool captureExtendedDecoration(cocos2d::CCArray* objects, bool quietIfEmpty = false);
 void clearExtendedTemplates(int templateID);
 void pruneExtendedTemplates(cocos2d::CCArray* smartTemplates);
-std::array<std::size_t, 18> extendedTemplateObjectCounts();
+std::array<std::size_t, kExtendedCategoryCount> extendedTemplateObjectCounts();
 cocos2d::CCArray* pasteExtendedDecoration(const std::vector<ExtendedTarget>& targets);
 void removeObjectsWithoutUndo(cocos2d::CCArray* objects);
 bool verifyPastedObjects(cocos2d::CCArray* pasted, std::size_t expectedCount);
