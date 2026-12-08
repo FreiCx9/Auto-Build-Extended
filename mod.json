@@ -6,7 +6,7 @@
 	},
 	"id": "freicx9.autobuild-extended",
 	"name": "Auto Build Extended",
-	"version": "v0.1.0",
+	"version": "1.0.0",
 	"developer": "FreiCx9",
 	"description": "Decorate layouts using an extended version of Auto Build.",
 	"tags": [
