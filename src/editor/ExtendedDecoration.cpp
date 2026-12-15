@@ -1,5 +1,6 @@
 #include "editor/ExtendedDecoration.hpp"
 #include "editor/SmartBlocks.hpp"
+#include "editor/TemplateColors.hpp"
 #include "utils/ObjectString.hpp"
 
 #include <Geode/binding/EditorUI.hpp>
@@ -537,6 +538,16 @@ bool captureExtendedDecoration(CCArray* objects, bool quietIfEmpty) {
     }
 
     saveExtendedTemplates(smartTemplate->m_nameIndex, toSave);
+
+    std::unordered_set<int> usedColors;
+    for (const auto& [_, tpl] : toSave) {
+        for (const auto& seg : tpl.segments) {
+            const auto chs = extractCustomColorChannels(seg);
+            usedColors.insert(chs.begin(), chs.end());
+        }
+    }
+    captureTemplateColors(smartTemplate->m_nameIndex, usedColors, editorLayer);
+
     Notification::create(
         fmt::format("Captured {} {}", toSave.size(), toSave.size() == 1 ? "category" : "categories"),
         NotificationIcon::Info
