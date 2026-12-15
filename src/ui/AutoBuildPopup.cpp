@@ -14,7 +14,7 @@ using namespace geode::prelude;
 using namespace autobuild;
 
 bool AutoBuildPopup::init() {
-    if (!Popup::init(255.f, 210.f)) {
+    if (!Popup::init(255.f, 232.f)) {
         return false;
     }
 
@@ -22,7 +22,7 @@ bool AutoBuildPopup::init() {
     this->setTitle("Auto Build Extended");
 
     const CCSize panelSize{215.f, 152.f};
-    const CCPoint panelOffset{0.f, -15.f};
+    const CCPoint panelOffset{0.f, -3.f};
 
     auto* panel = NineSlice::create("square02b_001.png");
     panel->setID("actions-bg"_spr);
@@ -47,6 +47,31 @@ bool AutoBuildPopup::init() {
     menu->updateLayout();
     m_mainLayer->addChildAtPosition(menu, Anchor::Center, panelOffset);
 
+    auto* toggleMenu = CCMenu::create();
+    toggleMenu->setID("remap-colors-menu"_spr);
+    toggleMenu->setContentSize({panelSize.width, 24.f});
+    toggleMenu->setLayout(
+        SimpleRowLayout::create()
+            ->setGap(8.f)
+    );
+
+    auto* remapToggle = CCMenuItemToggler::createWithStandardSprites(
+        this,
+        menu_selector(AutoBuildPopup::onToggleRemapColors),
+        0.65f
+    );
+    remapToggle->setID("remap-colors-toggle"_spr);
+    remapToggle->toggle(Mod::get()->getSavedValue<bool>("remap-colors", false));
+
+    auto* remapLabel = CCLabelBMFont::create("Remap Colors", "bigFont.fnt");
+    remapLabel->setID("remap-colors-label"_spr);
+    remapLabel->setScale(0.36f);
+
+    toggleMenu->addChild(remapToggle);
+    toggleMenu->addChild(remapLabel);
+    toggleMenu->updateLayout();
+    m_mainLayer->addChildAtPosition(toggleMenu, Anchor::Center, {0.f, -96.f});
+
     if (auto* settingsSprite = CCSprite::createWithSpriteFrameName("GJ_optionsBtn_001.png")) {
         settingsSprite->setScale(0.55f);
         auto* settingsButton = CCMenuItemSpriteExtra::create(settingsSprite, this, menu_selector(AutoBuildPopup::onOpenSettings));
@@ -70,7 +95,8 @@ void AutoBuildPopup::addActionButton(
 }
 
 void AutoBuildPopup::onDecorateLayout(CCObject*) {
-    const auto result = decorateEditorLayout();
+    const bool remapColors = Mod::get()->getSavedValue<bool>("remap-colors", false);
+    const auto result = decorateEditorLayout(false, remapColors);
     if (result.decorated) {
         this->onClose(nullptr);
         return;
@@ -94,17 +120,23 @@ void AutoBuildPopup::onDecorateLayout(CCObject*) {
         "Cancel",
         "Continue",
         400.f,
-        [self, expectedEditor](FLAlertLayer*, bool btn2) {
+        [self, expectedEditor, remapColors](FLAlertLayer*, bool btn2) {
             if (!btn2 || !self->getParent() || LevelEditorLayer::get() != expectedEditor.data()) {
                 return;
             }
-            if (decorateEditorLayout(true).decorated) {
+            if (decorateEditorLayout(true, remapColors).decorated) {
                 self->onClose(nullptr);
             }
         },
         true,
         true
     );
+}
+
+void AutoBuildPopup::onToggleRemapColors(CCObject* sender) {
+    const bool enabled = !static_cast<CCMenuItemToggler*>(sender)->isToggled();
+    Mod::get()->setSavedValue("remap-colors", enabled);
+    (void)Mod::get()->saveData();
 }
 
 void AutoBuildPopup::onPlaceSmartBlocks(CCObject*) {

@@ -1,6 +1,8 @@
 #pragma once
 
+#include <string>
 #include <string_view>
+#include <unordered_map>
 #include <unordered_set>
 
 namespace cocos2d {
@@ -12,6 +14,17 @@ class GJSmartTemplate;
 class LevelEditorLayer;
 
 namespace autobuild {
+
+struct ColorRemapPlan {
+    int templateID = 0;
+    std::unordered_map<int, std::string> colorDefs;
+};
+
+struct RemapPrepareResult {
+    bool ok = false;
+    ColorRemapPlan plan;
+    std::string error;
+};
 
 std::unordered_set<int> extractCustomColorChannels(std::string_view saveStrings);
 
@@ -29,5 +42,16 @@ void captureNativeTemplateColors(
 
 void clearTemplateColors(int templateID);
 void pruneTemplateColors(cocos2d::CCArray* smartTemplates);
+
+RemapPrepareResult prepareGeneratedColorRemap(
+    GJSmartTemplate* smartTemplate,
+    cocos2d::CCArray* generatedObjects
+);
+
+RemapPrepareResult allocateAndCommitColorRemap(
+    LevelEditorLayer* editorLayer,
+    cocos2d::CCArray* survivingObjects,
+    const ColorRemapPlan& plan
+);
 
 }

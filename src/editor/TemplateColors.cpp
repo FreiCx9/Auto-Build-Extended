@@ -1,14 +1,22 @@
 #include "editor/TemplateColors.hpp"
 
 #include <Geode/binding/ColorAction.hpp>
+#include <Geode/binding/EffectGameObject.hpp>
+#include <Geode/binding/EnterEffectObject.hpp>
+#include <Geode/binding/GameManager.hpp>
+#include <Geode/binding/GameObject.hpp>
+#include <Geode/binding/GameObjectCopy.hpp>
 #include <Geode/binding/GameToolbox.hpp>
 #include <Geode/binding/GJEffectManager.hpp>
 #include <Geode/binding/GJSmartPrefab.hpp>
 #include <Geode/binding/GJSmartTemplate.hpp>
+#include <Geode/binding/GJSpriteColor.hpp>
 #include <Geode/binding/LevelEditorLayer.hpp>
 #include <Geode/binding/LevelSettingsObject.hpp>
+#include <Geode/binding/UndoObject.hpp>
 #include <Geode/loader/Mod.hpp>
 #include <Geode/ui/Notification.hpp>
+#include <Geode/utils/casts.hpp>
 #include <Geode/utils/cocos.hpp>
 #include <Geode/utils/general.hpp>
 #include <Geode/utils/string.hpp>
@@ -16,9 +24,11 @@
 #include <matjson.hpp>
 
 #include <algorithm>
+#include <array>
 #include <functional>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -34,6 +44,16 @@ constexpr std::string_view kDefaultColorDef = "1_255_2_255_3_255_7_1_15_1_8_1";
 
 bool isCustomChannel(int id) {
     return id >= 1 && id <= kMaxCustomColorChannel;
+}
+
+int activeColorID(const GJSpriteColor* color) {
+    if (!color) {
+        return 0;
+    }
+    if (color->m_colorID != 0) {
+        return color->m_colorID;
+    }
+    return color->m_defaultColorID;
 }
 
 ColorAction* findColorAction(GJEffectManager* em, int channelID) {
@@ -107,6 +127,142 @@ std::vector<int> collectCopyOrder(
         }
     }
     return ordered;
+}
+
+bool isDefaultColorAction(const ColorAction* action) {
+    return action->m_fromColor.r == 255 &&
+        action->m_fromColor.g == 255 &&
+        action->m_fromColor.b == 255 &&
+        !action->m_blending &&
+        action->m_fromOpacity == 1.f &&
+        action->m_copyID == 0 &&
+        action->m_playerColor < 1;
+}
+
+void markGameObjectColors(
+    GameObject* obj,
+    std::array<bool, kMaxCustomColorChannel + 1>& used,
+    const std::unordered_set<GameObject*>& ignoredObjects
+) {
+    if (!obj || ignoredObjects.contains(obj)) {
+        return;
+    }
+    for (const int id : {activeColorID(obj->m_baseColor), activeColorID(obj->m_detailColor)}) {
+        if (isCustomChannel(id)) {
+            used[id] = true;
+        }
+    }
+
+    auto markTrigger = [&](int targetID, int copyID) {
+        if (isCustomChannel(targetID)) {
+            used[targetID] = true;
+        }
+        if (isCustomChannel(copyID)) {
+            used[copyID] = true;
+        }
+    };
+
+    auto* eff = typeinfo_cast<EffectGameObject*>(obj);
+    if (eff) {
+        if (obj->m_objectID == 899) {
+            markTrigger(obj->m_targetColor, eff->m_copyColorID);
+        } else if (obj->m_objectID == 1006) {
+            int targetID = 0;
+            if (eff->m_pulseTargetType == 0) {
+                targetID = eff->m_targetGroupID;
+            }
+            markTrigger(targetID, eff->m_copyColorID);
+        }
+    }
+
+    auto* enter = typeinfo_cast<EnterEffectObject*>(obj);
+    if (enter) {
+        markTrigger(enter->m_tintChannelID, 0);
+    }
+}
+
+void markUndoListColors(
+    CCArray* undoList,
+    std::array<bool, kMaxCustomColorChannel + 1>& used,
+    const std::unordered_set<GameObject*>& ignoredObjects
+) {
+    if (!undoList) {
+        return;
+    }
+    for (auto* node : CCArrayExt<CCObject*, false>(undoList)) {
+        auto* undo = typeinfo_cast<UndoObject*>(node);
+        if (!undo) {
+            continue;
+        }
+        if (undo->m_objectCopy) {
+            markGameObjectColors(undo->m_objectCopy->m_object, used, ignoredObjects);
+        }
+        for (auto* elem : CCArrayExt<CCObject*, false>(undo->m_objects)) {
+            auto* obj = typeinfo_cast<GameObject*>(elem);
+            if (obj) {
+                markGameObjectColors(obj, used, ignoredObjects);
+            } else {
+                auto* copy = typeinfo_cast<GameObjectCopy*>(elem);
+                if (copy) {
+                    markGameObjectColors(copy->m_object, used, ignoredObjects);
+                }
+            }
+        }
+    }
+}
+
+void collectUsedColorChannels(
+    LevelEditorLayer* editorLayer,
+    std::array<bool, kMaxCustomColorChannel + 1>& used,
+    const std::unordered_set<GameObject*>& ignoredObjects
+) {
+    for (auto* obj : CCArrayExt<GameObject*, false>(editorLayer->m_objects)) {
+        markGameObjectColors(obj, used, ignoredObjects);
+    }
+    markUndoListColors(editorLayer->m_undoObjects, used, ignoredObjects);
+
+    auto* em = editorLayer->m_levelSettings->m_effectManager;
+    for (int ch = 1; ch <= 1014; ++ch) {
+        auto* action = findColorAction(em, ch);
+        if (!action) {
+            continue;
+        }
+        if (ch <= kMaxCustomColorChannel) {
+            if (isDefaultColorAction(action)) {
+                continue;
+            }
+            used[ch] = true;
+        }
+        if (isCustomChannel(action->m_copyID)) {
+            used[action->m_copyID] = true;
+        }
+    }
+}
+
+std::unordered_set<int> collectObjectChannels(CCArray* objects) {
+    std::unordered_set<int> channels;
+    for (auto* obj : CCArrayExt<GameObject*, false>(objects)) {
+        if (obj->m_baseColor && isCustomChannel(obj->m_baseColor->m_colorID)) {
+            channels.insert(obj->m_baseColor->m_colorID);
+        }
+        if (obj->m_detailColor && isCustomChannel(obj->m_detailColor->m_colorID)) {
+            channels.insert(obj->m_detailColor->m_colorID);
+        }
+    }
+    return channels;
+}
+
+void remapObjectColorIDs(CCArray* objects, const std::unordered_map<int, int>& idMap) {
+    for (auto* obj : CCArrayExt<GameObject*, false>(objects)) {
+        for (auto* spriteColor : {obj->m_baseColor, obj->m_detailColor}) {
+            if (spriteColor) {
+                const auto it = idMap.find(spriteColor->m_colorID);
+                if (it != idMap.end()) {
+                    spriteColor->m_colorID = it->second;
+                }
+            }
+        }
+    }
 }
 
 } // namespace
@@ -239,6 +395,150 @@ void pruneTemplateColors(CCArray* smartTemplates) {
     }
     Mod::get()->setSavedValue(kSavedColorsKey, saved);
     (void)Mod::get()->saveData();
+}
+
+RemapPrepareResult prepareGeneratedColorRemap(
+    GJSmartTemplate* smartTemplate,
+    CCArray* generatedObjects
+) {
+    const auto required = collectObjectChannels(generatedObjects);
+    if (required.empty()) {
+        return {.ok = true};
+    }
+
+    ColorRemapPlan plan;
+    plan.templateID = smartTemplate->m_nameIndex;
+
+    const auto& savedPalette = Mod::get()->getSaveContainerConst()[kSavedColorsKey][std::to_string(plan.templateID)];
+    if (!savedPalette.isObject()) {
+        return {
+            .ok = false,
+            .error = "This template has no saved color data. Recreate it in its original level or disable Remap Colors."
+        };
+    }
+
+    auto scratch = Ref(ColorAction::create());
+    bool missingDef = false;
+    collectCopyOrder(required, [&](int ch) {
+        const auto defRes = savedPalette[std::to_string(ch)].asString();
+        if (!defRes) {
+            missingDef = true;
+            return 0;
+        }
+        const auto& def = defRes.unwrap();
+        plan.colorDefs[ch] = def;
+        scratch->setupFromString(def);
+        return scratch->m_copyID;
+    });
+    if (missingDef) {
+        return {
+            .ok = false,
+            .error = "This template has no saved color data. Recreate it in its original level or disable Remap Colors."
+        };
+    }
+
+    return {.ok = true, .plan = std::move(plan)};
+}
+
+RemapPrepareResult allocateAndCommitColorRemap(
+    LevelEditorLayer* editorLayer,
+    CCArray* survivingObjects,
+    const ColorRemapPlan& plan
+) {
+    if (plan.colorDefs.empty()) {
+        return {.ok = true};
+    }
+
+    const auto directChannels = collectObjectChannels(survivingObjects);
+    if (directChannels.empty()) {
+        return {.ok = true};
+    }
+
+    auto scratch = Ref(ColorAction::create());
+    const auto ordered = collectCopyOrder(directChannels, [&](int ch) {
+        const auto it = plan.colorDefs.find(ch);
+        if (it == plan.colorDefs.end()) {
+            return 0;
+        }
+        scratch->setupFromString(it->second);
+        return scratch->m_copyID;
+    });
+
+    std::unordered_set<GameObject*> ignoredObjects;
+    for (auto* obj : CCArrayExt<GameObject*, false>(survivingObjects)) {
+        ignoredObjects.insert(obj);
+    }
+
+    std::array<bool, kMaxCustomColorChannel + 1> used{};
+    collectUsedColorChannels(editorLayer, used, ignoredObjects);
+
+    std::unordered_map<int, int> finalMap;
+    int nextFree = 1;
+    for (const int oldID : ordered) {
+        while (nextFree <= kMaxCustomColorChannel && used[nextFree]) {
+            ++nextFree;
+        }
+        if (nextFree > kMaxCustomColorChannel) {
+            return {
+                .ok = false,
+                .error = "Not enough free color channels (1-999) available in this level."
+            };
+        }
+        finalMap[oldID] = nextFree;
+        ++nextFree;
+    }
+
+    remapObjectColorIDs(survivingObjects, finalMap);
+
+    auto* settingsEM = editorLayer->m_levelSettings->m_effectManager;
+    auto* gm = GameManager::get();
+
+    for (const int oldID : ordered) {
+        const int newID = finalMap.at(oldID);
+        auto* ca = settingsEM->getColorAction(newID);
+        ca->setupFromString(plan.colorDefs.at(oldID));
+        const auto copyIt = finalMap.find(ca->m_copyID);
+        if (copyIt != finalMap.end()) {
+            ca->m_copyID = copyIt->second;
+        }
+
+        ccColor3B liveColor = ca->m_fromColor;
+        if (ca->m_playerColor == 1) {
+            liveColor = gm->colorForIdx(gm->getPlayerColor());
+        } else if (ca->m_playerColor == 2) {
+            liveColor = gm->colorForIdx(gm->getPlayerColor2());
+        }
+
+        auto hsv = ca->m_copyHSV;
+        editorLayer->updateColor(
+            liveColor,
+            0.f,
+            newID,
+            ca->m_blending,
+            ca->m_fromOpacity,
+            hsv,
+            ca->m_copyID,
+            ca->m_copyOpacity,
+            nullptr,
+            0,
+            0
+        );
+        editorLayer->m_blendingColors[newID] = ca->m_blending;
+    }
+
+    editorLayer->m_effectManager->processColors();
+
+    for (auto* obj : CCArrayExt<GameObject*, false>(survivingObjects)) {
+        if (obj->m_isActivated) {
+            obj->addMainSpriteToParent(false);
+            obj->addColorSpriteToParent(false);
+        } else {
+            obj->updateBlendMode();
+        }
+    }
+
+    editorLayer->updateObjectColors(survivingObjects);
+    return {.ok = true};
 }
 
 }

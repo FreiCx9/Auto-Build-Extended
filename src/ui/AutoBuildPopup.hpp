@@ -14,6 +14,7 @@ protected:
     );
 
     void onDecorateLayout(cocos2d::CCObject*);
+    void onToggleRemapColors(cocos2d::CCObject* sender);
     void onPlaceSmartBlocks(cocos2d::CCObject*);
     void onPasteTemplateBase(cocos2d::CCObject*);
     void onOpenNativeAutoBuild(cocos2d::CCObject*);

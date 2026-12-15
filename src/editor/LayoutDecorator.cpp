@@ -1,9 +1,11 @@
 #include "editor/LayoutDecorator.hpp"
 #include "editor/ExtendedDecoration.hpp"
 #include "editor/SmartBlocks.hpp"
+#include "editor/TemplateColors.hpp"
 #include "utils/ObjectString.hpp"
 
 #include <Geode/binding/EditorUI.hpp>
+#include <Geode/binding/FLAlertLayer.hpp>
 #include <Geode/binding/GameLevelManager.hpp>
 #include <Geode/binding/GameObject.hpp>
 #include <Geode/binding/GJSmartTemplate.hpp>
@@ -59,6 +61,10 @@ void restoreHistoryAndSelection(
 }
 
 std::size_t pruneExistingDuplicates(CCArray* generatedObjects) {
+    if (!generatedObjects || generatedObjects->count() == 0) {
+        return 0;
+    }
+
     auto* editorLayer = LevelEditorLayer::get();
     auto* editorUI = EditorUI::get();
 
@@ -88,6 +94,7 @@ std::size_t pruneExistingDuplicates(CCArray* generatedObjects) {
     maxY += 1.f;
 
     std::unordered_map<std::string, std::size_t> existingCounts;
+
     for (auto* obj : CCArrayExt<GameObject*, false>(editorLayer->m_objects)) {
         const auto pos = obj->getPosition();
         if (pos.x < minX || pos.x > maxX || pos.y < minY || pos.y > maxY ||
@@ -106,12 +113,12 @@ std::size_t pruneExistingDuplicates(CCArray* generatedObjects) {
     std::size_t removedCount = 0;
     for (unsigned int i = generatedObjects->count(); i > 0; --i) {
         auto* obj = static_cast<GameObject*>(generatedObjects->objectAtIndex(i - 1));
-        const auto key = stripColorKeys(obj->getSaveString(editorLayer));
-        const auto it = existingCounts.find(key);
+        const auto it = existingCounts.find(stripColorKeys(obj->getSaveString(editorLayer)));
         if (it == existingCounts.end() || it->second == 0) {
             continue;
         }
         --it->second;
+
         // don't release the obj before removing it
         Ref<GameObject> keepAlive = obj;
         generatedObjects->removeObjectAtIndex(i - 1);
@@ -127,7 +134,8 @@ NativePassResult runNativePass(
     bool hasSelection,
     const std::vector<SmartTarget>& targets,
     bool includeNearbyRefs,
-    CCArray* priorUndo
+    CCArray* priorUndo,
+    bool pruneDuplicates
 ) {
     auto* editorLayer = LevelEditorLayer::get();
     auto* editorUI = EditorUI::get();
@@ -230,7 +238,7 @@ NativePassResult runNativePass(
         return {.ok = true};
     }
 
-    const auto dupes = pruneExistingDuplicates(lastUndo->m_objects);
+    const auto dupes = pruneDuplicates ? pruneExistingDuplicates(lastUndo->m_objects) : 0;
     if (lastUndo->m_objects->count() == 0) {
         restoreUndoHistory(priorUndo);
         return {.ok = true, .dupes = dupes};
@@ -241,7 +249,7 @@ NativePassResult runNativePass(
 
 }
 
-DecorateResult decorateEditorLayout(bool ignoreWarning) {
+DecorateResult decorateEditorLayout(bool ignoreWarning, bool remapColors) {
     auto* editorLayer = LevelEditorLayer::get();
     auto* editorUI = EditorUI::get();
     if (editorLayer->m_playbackMode != PlaybackMode::Not) {
@@ -300,7 +308,7 @@ DecorateResult decorateEditorLayout(bool ignoreWarning) {
     if (wantBlocks) {
         const bool connectSlopes = Mod::get()->getSettingValue<bool>("connect-slopes-to-blocks");
         if (connectSlopes) {
-            const auto native = runNativePass(hasSelection, recognized, true, priorUndo);
+            const auto native = runNativePass(hasSelection, recognized, true, priorUndo, !remapColors);
             if (!native.ok) {
                 restoreHistoryAndSelection(editorUI, priorUndo, priorRedo, selectedObjects);
                 return {};
@@ -318,7 +326,7 @@ DecorateResult decorateEditorLayout(bool ignoreWarning) {
                 }
             }
             if (!blockTargets.empty()) {
-                const auto blockPass = runNativePass(hasSelection, blockTargets, false, priorUndo);
+                const auto blockPass = runNativePass(hasSelection, blockTargets, false, priorUndo, !remapColors);
                 if (!blockPass.ok) {
                     restoreHistoryAndSelection(editorUI, priorUndo, priorRedo, selectedObjects);
                     return {};
@@ -328,7 +336,7 @@ DecorateResult decorateEditorLayout(bool ignoreWarning) {
             }
             if (!slopeTargets.empty()) {
                 auto slopePrior = Ref(editorLayer->m_undoObjects->shallowCopy());
-                const auto slopePass = runNativePass(hasSelection, slopeTargets, false, slopePrior);
+                const auto slopePass = runNativePass(hasSelection, slopeTargets, false, slopePrior, !remapColors);
                 if (!slopePass.ok) {
                     if (finalUndo) {
                         removeObjectsWithoutUndo(finalUndo->m_objects);
@@ -363,7 +371,9 @@ DecorateResult decorateEditorLayout(bool ignoreWarning) {
             return {};
         }
 
-        totalDupes += pruneExistingDuplicates(extPasted);
+        if (!remapColors) {
+            totalDupes += pruneExistingDuplicates(extPasted);
+        }
         if (extPasted->count() > 0) {
             if (finalUndo) {
                 finalUndo->m_objects->addObjectsFromArray(extPasted);
@@ -382,6 +392,24 @@ DecorateResult decorateEditorLayout(bool ignoreWarning) {
             Notification::create("No decoration generated", NotificationIcon::Warning)->show();
         }
         return {};
+    }
+
+    if (remapColors) {
+        const auto prep = prepareGeneratedColorRemap(smartTemplate, finalUndo->m_objects);
+        if (!prep.ok) {
+            removeObjectsWithoutUndo(finalUndo->m_objects);
+            restoreHistoryAndSelection(editorUI, priorUndo, priorRedo, selectedObjects);
+            FLAlertLayer::create("Remap Colors", prep.error, "OK")->show();
+            return {};
+        }
+
+        const auto commit = allocateAndCommitColorRemap(editorLayer, finalUndo->m_objects, prep.plan);
+        if (!commit.ok) {
+            removeObjectsWithoutUndo(finalUndo->m_objects);
+            restoreHistoryAndSelection(editorUI, priorUndo, priorRedo, selectedObjects);
+            FLAlertLayer::create("Remap Colors", commit.error, "OK")->show();
+            return {};
+        }
     }
 
     if (wantExtended || totalDupes > 0) {
