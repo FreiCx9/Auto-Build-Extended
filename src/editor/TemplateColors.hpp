@@ -17,6 +17,7 @@ namespace autobuild {
 
 struct ColorRemapPlan {
     int templateID = 0;
+    std::unordered_map<int, int> cachedMap;
     std::unordered_map<int, std::string> colorDefs;
 };
 
@@ -42,6 +43,7 @@ void captureNativeTemplateColors(
 
 void clearTemplateColors(int templateID);
 void pruneTemplateColors(cocos2d::CCArray* smartTemplates);
+void clearSessionColorCache();
 
 RemapPrepareResult prepareGeneratedColorRemap(
     GJSmartTemplate* smartTemplate,

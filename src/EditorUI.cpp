@@ -1,13 +1,22 @@
+#include "editor/TemplateColors.hpp"
 #include "ui/AutoBuildPopup.hpp"
 #include <Geode/modify/EditorUI.hpp>
 
 using namespace geode::prelude;
 
 class $modify(AutoBuildEditorUI, EditorUI) {
+    struct Fields {
+        ~Fields() {
+            autobuild::clearSessionColorCache();
+        }
+    };
+
     bool init(LevelEditorLayer* editorLayer) {
         if (!EditorUI::init(editorLayer)) {
             return false;
         }
+        autobuild::clearSessionColorCache();
+        (void)m_fields.self();
 
         auto* menu = this->getChildByID("editor-buttons-menu");
         if (!menu) {
