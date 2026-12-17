@@ -60,7 +60,10 @@ void restoreHistoryAndSelection(
     editorUI->updateObjectInfoLabel();
 }
 
-std::size_t pruneExistingDuplicates(CCArray* generatedObjects) {
+std::size_t pruneExistingDuplicates(
+    CCArray* generatedObjects,
+    const ColorRemapPlan* colorPlan = nullptr
+) {
     if (!generatedObjects || generatedObjects->count() == 0) {
         return 0;
     }
@@ -93,7 +96,9 @@ std::size_t pruneExistingDuplicates(CCArray* generatedObjects) {
     minY -= 1.f;
     maxY += 1.f;
 
+    const bool checkTemplateColors = colorPlan && !colorPlan->colorDefs.empty();
     std::unordered_map<std::string, std::size_t> existingCounts;
+    std::unordered_map<std::string, std::vector<GameObject*>> structuralExisting;
 
     for (auto* obj : CCArrayExt<GameObject*, false>(editorLayer->m_objects)) {
         const auto pos = obj->getPosition();
@@ -103,21 +108,43 @@ std::size_t pruneExistingDuplicates(CCArray* generatedObjects) {
             !generatedIDs.contains(obj->m_objectID)) {
             continue;
         }
-        ++existingCounts[stripColorKeys(obj->getSaveString(editorLayer))];
+        const auto save = obj->getSaveString(editorLayer);
+        if (checkTemplateColors) {
+            structuralExisting[stripColorKeys(save, true)].push_back(obj);
+        } else {
+            ++existingCounts[stripColorKeys(save)];
+        }
     }
 
-    if (existingCounts.empty()) {
+    if (structuralExisting.empty() && existingCounts.empty()) {
         return 0;
     }
 
     std::size_t removedCount = 0;
     for (unsigned int i = generatedObjects->count(); i > 0; --i) {
         auto* obj = static_cast<GameObject*>(generatedObjects->objectAtIndex(i - 1));
-        const auto it = existingCounts.find(stripColorKeys(obj->getSaveString(editorLayer)));
-        if (it == existingCounts.end() || it->second == 0) {
-            continue;
+        const auto save = obj->getSaveString(editorLayer);
+
+        if (checkTemplateColors) {
+            const auto it = structuralExisting.find(stripColorKeys(save, true));
+            if (it == structuralExisting.end()) {
+                continue;
+            }
+            auto& bucket = it->second;
+            auto matchIt = std::find_if(bucket.begin(), bucket.end(), [&](const GameObject* existing) {
+                return objectMatchesTemplateColors(editorLayer, existing, obj, *colorPlan);
+            });
+            if (matchIt == bucket.end()) {
+                continue;
+            }
+            bucket.erase(matchIt);
+        } else {
+            const auto it = existingCounts.find(stripColorKeys(save));
+            if (it == existingCounts.end() || it->second == 0) {
+                continue;
+            }
+            --it->second;
         }
-        --it->second;
 
         // don't release the obj before removing it
         Ref<GameObject> keepAlive = obj;
@@ -400,6 +427,13 @@ DecorateResult decorateEditorLayout(bool ignoreWarning, bool remapColors) {
             removeObjectsWithoutUndo(finalUndo->m_objects);
             restoreHistoryAndSelection(editorUI, priorUndo, priorRedo, selectedObjects);
             FLAlertLayer::create("Remap Colors", prep.error, "OK")->show();
+            return {};
+        }
+
+        totalDupes += pruneExistingDuplicates(finalUndo->m_objects, &prep.plan);
+        if (finalUndo->m_objects->count() == 0) {
+            restoreHistoryAndSelection(editorUI, priorUndo, priorRedo, selectedObjects);
+            Notification::create("No new decoration added", NotificationIcon::Info)->show();
             return {};
         }
 

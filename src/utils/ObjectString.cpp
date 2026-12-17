@@ -11,7 +11,7 @@ using namespace geode::prelude;
 
 namespace autobuild {
 
-std::string stripColorKeys(std::string_view saveString) {
+std::string stripColorKeys(std::string_view saveString, bool stripChannelIDs) {
     if (saveString.ends_with(';')) {
         saveString.remove_suffix(1);
     }
@@ -22,10 +22,14 @@ std::string stripColorKeys(std::string_view saveString) {
 
     for (std::size_t i = 0; i + 1 < parts.size(); i += 2) {
         // color indices aren't always the same after saving
-        if (parts[i] != "155" && parts[i] != "156") {
-            kept.push_back(parts[i]);
-            kept.push_back(parts[i + 1]);
+        if (parts[i] == "155" || parts[i] == "156") {
+            continue;
         }
+        if (stripChannelIDs && (parts[i] == "21" || parts[i] == "22")) {
+            continue;
+        }
+        kept.push_back(parts[i]);
+        kept.push_back(parts[i + 1]);
     }
 
     return string::join(kept, ",");

@@ -50,6 +50,13 @@ RemapPrepareResult prepareGeneratedColorRemap(
     cocos2d::CCArray* generatedObjects
 );
 
+bool objectMatchesTemplateColors(
+    LevelEditorLayer* editorLayer,
+    const GameObject* existingObj,
+    const GameObject* generatedObj,
+    const ColorRemapPlan& plan
+);
+
 RemapPrepareResult allocateAndCommitColorRemap(
     LevelEditorLayer* editorLayer,
     cocos2d::CCArray* survivingObjects,

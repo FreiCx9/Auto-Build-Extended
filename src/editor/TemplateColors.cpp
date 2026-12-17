@@ -269,7 +269,7 @@ bool channelMatchesSavedDef(
     int liveID,
     int oldID,
     const ColorRemapPlan& plan,
-    const std::unordered_map<int, int>& requiredMapping
+    const std::unordered_map<int, int>* requiredMapping
 ) {
     std::unordered_set<int> visited;
     while (isCustomChannel(oldID)) {
@@ -286,9 +286,14 @@ bool channelMatchesSavedDef(
         const int oldCopyID = scratch->m_copyID;
         auto* liveCA = findColorAction(em, liveID);
         if (isCustomChannel(oldCopyID)) {
-            const auto copyIt = requiredMapping.find(oldCopyID);
-            if (copyIt == requiredMapping.end() || !liveCA || copyIt->second != liveCA->m_copyID) {
+            if (!liveCA || !isCustomChannel(liveCA->m_copyID)) {
                 return false;
+            }
+            if (requiredMapping) {
+                const auto copyIt = requiredMapping->find(oldCopyID);
+                if (copyIt == requiredMapping->end() || copyIt->second != liveCA->m_copyID) {
+                    return false;
+                }
             }
             scratch->m_copyID = liveCA->m_copyID;
         }
@@ -528,13 +533,45 @@ RemapPrepareResult prepareGeneratedColorRemap(
             candidates[oldID] = entryIt->second;
         }
         for (const auto& [oldID, newID] : candidates) {
-            if (channelMatchesSavedDef(em, scratch, newID, oldID, plan, candidates)) {
+            if (channelMatchesSavedDef(em, scratch, newID, oldID, plan, &candidates)) {
                 plan.cachedMap[oldID] = newID;
             }
         }
     }
 
     return {.ok = true, .plan = std::move(plan)};
+}
+
+bool objectMatchesTemplateColors(
+    LevelEditorLayer* editorLayer,
+    const GameObject* existingObj,
+    const GameObject* generatedObj,
+    const ColorRemapPlan& plan
+) {
+    auto* em = editorLayer->m_levelSettings->m_effectManager;
+    Ref<ColorAction> scratch;
+
+    auto matchSlot = [&](const GJSpriteColor* existingColor, const GJSpriteColor* generatedColor) {
+        const int eID = activeColorID(existingColor);
+        const int gID = activeColorID(generatedColor);
+        if (!isCustomChannel(gID)) {
+            return eID == gID;
+        }
+        const auto it = plan.cachedMap.find(gID);
+        if (it != plan.cachedMap.end() && eID == it->second) {
+            return true;
+        }
+        if (!isCustomChannel(eID)) {
+            return false;
+        }
+        if (!scratch) {
+            scratch = ColorAction::create();
+        }
+        return channelMatchesSavedDef(em, scratch, eID, gID, plan, nullptr);
+    };
+
+    return matchSlot(existingObj->m_baseColor, generatedObj->m_baseColor) &&
+        matchSlot(existingObj->m_detailColor, generatedObj->m_detailColor);
 }
 
 RemapPrepareResult allocateAndCommitColorRemap(
