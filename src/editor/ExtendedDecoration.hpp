@@ -3,6 +3,8 @@
 #include <array>
 #include <cocos2d.h>
 #include <cstddef>
+#include <string>
+#include <utility>
 #include <vector>
 
 namespace autobuild {
@@ -43,6 +45,7 @@ bool captureExtendedDecoration(cocos2d::CCArray* objects, bool quietIfEmpty = fa
 void clearExtendedTemplates(int templateID);
 void pruneExtendedTemplates(cocos2d::CCArray* smartTemplates);
 std::array<std::size_t, kExtendedCategoryCount> extendedTemplateObjectCounts();
+std::vector<std::pair<std::string, std::string>> activeExtendedDesigns();
 cocos2d::CCArray* pasteExtendedDecoration(const std::vector<ExtendedTarget>& targets);
 void removeObjectsWithoutUndo(cocos2d::CCArray* objects);
 bool verifyPastedObjects(cocos2d::CCArray* pasted, std::size_t expectedCount);

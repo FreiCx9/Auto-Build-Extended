@@ -2,6 +2,7 @@
 #include "editor/ExtendedDecoration.hpp"
 #include "editor/SmartBlocks.hpp"
 #include "editor/TemplateColors.hpp"
+#include "utils/Lang.hpp"
 #include "utils/ObjectString.hpp"
 
 #include <Geode/binding/EditorUI.hpp>
@@ -280,14 +281,14 @@ DecorateResult decorateEditorLayout(bool ignoreWarning, bool remapColors) {
     auto* editorLayer = LevelEditorLayer::get();
     auto* editorUI = EditorUI::get();
     if (editorLayer->m_playbackMode != PlaybackMode::Not) {
-        Notification::create("Stop playtest first", NotificationIcon::Warning)->show();
+        Notification::create(tr("stop-playtest-first"), NotificationIcon::Warning)->show();
         return {};
     }
 
     auto selectedObjects = Ref(editorUI->getSelectedObjects());
     const bool hasSelection = selectedObjects->count() > 0;
     if (!hasSelection && !Mod::get()->getSettingValue<bool>("entire-level")) {
-        Notification::create("Select some objects first", NotificationIcon::Warning)->show();
+        Notification::create(tr("select-objects-first"), NotificationIcon::Warning)->show();
         return {};
     }
     auto* sourceObjects = hasSelection ? selectedObjects.data() : editorLayer->m_objects;
@@ -295,7 +296,7 @@ DecorateResult decorateEditorLayout(bool ignoreWarning, bool remapColors) {
     const auto recognized = recognizeSmartTargets(sourceObjects);
     auto extendedTargets = recognizeExtendedTargets(sourceObjects);
     if (recognized.empty() && extendedTargets.empty()) {
-        Notification::create("No compatible layout objects found", NotificationIcon::Warning)->show();
+        Notification::create(tr("no-compatible-layout"), NotificationIcon::Warning)->show();
         return {};
     }
 
@@ -308,7 +309,7 @@ DecorateResult decorateEditorLayout(bool ignoreWarning, bool remapColors) {
     const bool wantBlocks = smartTemplate && smartTemplate->m_prefabArrays->count() > 0 && !recognized.empty();
     const bool wantExtended = !extendedTargets.empty();
     if (!wantBlocks && !wantExtended) {
-        Notification::create("Select or capture a matching template first", NotificationIcon::Warning)->show();
+        Notification::create(tr("select-matching-template"), NotificationIcon::Warning)->show();
         return {};
     }
 
@@ -414,9 +415,9 @@ DecorateResult decorateEditorLayout(bool ignoreWarning, bool remapColors) {
     if (!finalUndo) {
         restoreHistoryAndSelection(editorUI, priorUndo, priorRedo, selectedObjects);
         if (totalDupes > 0) {
-            Notification::create("No new decoration added", NotificationIcon::Info)->show();
+            Notification::create(tr("no-new-deco-added"), NotificationIcon::Info)->show();
         } else {
-            Notification::create("No decoration generated", NotificationIcon::Warning)->show();
+            Notification::create(tr("no-deco-generated"), NotificationIcon::Warning)->show();
         }
         return {};
     }
@@ -426,14 +427,14 @@ DecorateResult decorateEditorLayout(bool ignoreWarning, bool remapColors) {
         if (!prep.ok) {
             removeObjectsWithoutUndo(finalUndo->m_objects);
             restoreHistoryAndSelection(editorUI, priorUndo, priorRedo, selectedObjects);
-            FLAlertLayer::create("Remap Colors", prep.error, "OK")->show();
+            FLAlertLayer::create(tr("remap-colors-title").c_str(), prep.error, tr("ok").c_str())->show();
             return {};
         }
 
         totalDupes += pruneExistingDuplicates(finalUndo->m_objects, &prep.plan);
         if (finalUndo->m_objects->count() == 0) {
             restoreHistoryAndSelection(editorUI, priorUndo, priorRedo, selectedObjects);
-            Notification::create("No new decoration added", NotificationIcon::Info)->show();
+            Notification::create(tr("no-new-deco-added"), NotificationIcon::Info)->show();
             return {};
         }
 
@@ -441,7 +442,7 @@ DecorateResult decorateEditorLayout(bool ignoreWarning, bool remapColors) {
         if (!commit.ok) {
             removeObjectsWithoutUndo(finalUndo->m_objects);
             restoreHistoryAndSelection(editorUI, priorUndo, priorRedo, selectedObjects);
-            FLAlertLayer::create("Remap Colors", commit.error, "OK")->show();
+            FLAlertLayer::create(tr("remap-colors-title").c_str(), commit.error, tr("ok").c_str())->show();
             return {};
         }
     }
@@ -458,12 +459,12 @@ DecorateResult decorateEditorLayout(bool ignoreWarning, bool remapColors) {
     const auto createdObjects = static_cast<std::size_t>(finalUndo->m_objects->count());
     if (totalDupes > 0) {
         Notification::create(
-            fmt::format("Added {} decoration objects ({} duplicates skipped)", createdObjects, totalDupes),
+            fmt::format(fmt::runtime(tr("added-deco-dupes")), createdObjects, totalDupes),
             NotificationIcon::Info
         )->show();
     } else {
         Notification::create(
-            fmt::format("Added {} decoration objects", createdObjects),
+            fmt::format(fmt::runtime(tr("added-deco")), createdObjects),
             NotificationIcon::Info
         )->show();
     }

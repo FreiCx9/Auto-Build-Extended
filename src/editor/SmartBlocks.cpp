@@ -1,5 +1,6 @@
 #include "editor/SmartBlocks.hpp"
 #include "editor/ExtendedDecoration.hpp"
+#include "utils/Lang.hpp"
 #include "utils/ObjectString.hpp"
 
 #include <Geode/binding/EditorUI.hpp>
@@ -355,19 +356,19 @@ bool placeSmartBlocks() {
     auto* editorLayer = LevelEditorLayer::get();
     auto* editorUI = EditorUI::get();
     if (editorLayer->m_playbackMode != PlaybackMode::Not) {
-        Notification::create("Stop playtest first", NotificationIcon::Warning)->show();
+        Notification::create(tr("stop-playtest-first"), NotificationIcon::Warning)->show();
         return false;
     }
 
     auto selectedObjects = Ref(editorUI->getSelectedObjects());
     if (selectedObjects->count() == 0 && !Mod::get()->getSettingValue<bool>("entire-level")) {
-        Notification::create("Select some objects first", NotificationIcon::Warning)->show();
+        Notification::create(tr("select-objects-first"), NotificationIcon::Warning)->show();
         return false;
     }
     auto* sourceObjects = selectedObjects->count() > 0 ? selectedObjects.data() : editorLayer->m_objects;
     const auto targets = recognizeSmartTargets(sourceObjects);
     if (targets.empty()) {
-        Notification::create("No compatible layout objects found", NotificationIcon::Warning)->show();
+        Notification::create(tr("no-compatible-layout"), NotificationIcon::Warning)->show();
         return false;
     }
 
@@ -391,7 +392,7 @@ bool placeSmartBlocks() {
         }
     }
     if (missing.empty()) {
-        Notification::create("All smart blocks already exist", NotificationIcon::Info)->show();
+        Notification::create(tr("all-smart-blocks-exist"), NotificationIcon::Info)->show();
         return false;
     }
 
@@ -407,7 +408,7 @@ bool placeSmartBlocks() {
     if (createdCount == 0) {
         restoreUndoHistory(priorUndo, priorRedo);
         editorUI->updateButtons();
-        Notification::create("Could not place smart blocks", NotificationIcon::Warning)->show();
+        Notification::create(tr("could-not-place-smart-blocks"), NotificationIcon::Warning)->show();
         return false;
     }
 
@@ -417,13 +418,13 @@ bool placeSmartBlocks() {
 
     if (createdCount < missing.size()) {
         Notification::create(
-            fmt::format("Placed only {} of {} smart blocks", createdCount, missing.size()),
+            fmt::format(fmt::runtime(tr("placed-partial-smart-blocks")), createdCount, missing.size()),
             NotificationIcon::Warning
         )->show();
         return false;
     }
 
-    Notification::create(fmt::format("Placed {} smart blocks", createdCount), NotificationIcon::Info)->show();
+    Notification::create(fmt::format(fmt::runtime(tr("placed-smart-blocks")), createdCount), NotificationIcon::Info)->show();
     return true;
 }
 
@@ -439,7 +440,7 @@ std::optional<PastedBase> pasteTemplateBaseObjects() {
     auto* editorLayer = LevelEditorLayer::get();
     auto* editorUI = EditorUI::get();
     if (editorLayer->m_playbackMode != PlaybackMode::Not) {
-        Notification::create("Stop playtest first", NotificationIcon::Warning)->show();
+        Notification::create(tr("stop-playtest-first"), NotificationIcon::Warning)->show();
         return std::nullopt;
     }
 
@@ -448,7 +449,7 @@ std::optional<PastedBase> pasteTemplateBaseObjects() {
     ).unwrapOrDefault();
     const auto expectedCount = static_cast<std::size_t>(std::ranges::count(saveString, ';'));
     if (expectedCount == 0) {
-        Notification::create("Could not load template base", NotificationIcon::Error)->show();
+        Notification::create(tr("could-not-load-base"), NotificationIcon::Error)->show();
         return std::nullopt;
     }
 
@@ -463,7 +464,7 @@ std::optional<PastedBase> pasteTemplateBaseObjects() {
     if (pasted->count() == 0) {
         restoreUndoHistory(priorUndo, priorRedo);
         editorUI->updateButtons();
-        Notification::create("Could not paste template base", NotificationIcon::Warning)->show();
+        Notification::create(tr("could-not-paste-base"), NotificationIcon::Warning)->show();
         return std::nullopt;
     }
 
@@ -481,7 +482,7 @@ std::optional<PastedBase> pasteTemplateBaseObjects() {
         editorUI->updateButtons();
         editorUI->updateObjectInfoLabel();
         Notification::create(
-            fmt::format("Pasted only {} of {} objects", createdCount, expectedCount),
+            fmt::format(fmt::runtime(tr("pasted-partial-objects")), createdCount, expectedCount),
             NotificationIcon::Warning
         )->show();
         return std::nullopt;
@@ -509,7 +510,7 @@ bool pasteTemplateBase() {
     editorUI->updateObjectInfoLabel();
 
     Notification::create(
-        fmt::format("Pasted template base ({} objects)", base->objects->count()),
+        fmt::format(fmt::runtime(tr("pasted-template-base")), base->objects->count()),
         NotificationIcon::Info
     )->show();
     return true;

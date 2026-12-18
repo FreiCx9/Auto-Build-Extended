@@ -1,4 +1,5 @@
 #include "editor/TemplateColors.hpp"
+#include "utils/Lang.hpp"
 
 #include <Geode/binding/ColorAction.hpp>
 #include <Geode/binding/EffectGameObject.hpp>
@@ -387,7 +388,7 @@ void captureTemplateColors(
     g_sessionObjects.erase(templateID);
 
     if (overwroteExisting) {
-        Notification::create("Updated existing template color definition(s)", NotificationIcon::Warning)->show();
+        Notification::create(tr("updated-template-colors"), NotificationIcon::Warning)->show();
     }
 }
 
@@ -479,7 +480,7 @@ RemapPrepareResult prepareGeneratedColorRemap(
     if (!savedPalette.isObject()) {
         return {
             .ok = false,
-            .error = "This template has no saved color data. Recreate it in its original level or disable Remap Colors."
+            .error = tr("missing-palette-error")
         };
     }
 
@@ -499,7 +500,7 @@ RemapPrepareResult prepareGeneratedColorRemap(
     if (missingDef) {
         return {
             .ok = false,
-            .error = "This template has no saved color data. Recreate it in its original level or disable Remap Colors."
+            .error = tr("missing-palette-error")
         };
     }
 
@@ -626,7 +627,7 @@ RemapPrepareResult allocateAndCommitColorRemap(
         if (nextFree > kMaxCustomColorChannel) {
             return {
                 .ok = false,
-                .error = "Not enough free color channels (1-999) available in this level."
+                .error = tr("no-free-channels-error")
             };
         }
         finalMap[oldID] = nextFree;
@@ -693,6 +694,73 @@ RemapPrepareResult allocateAndCommitColorRemap(
         knownObjects.emplace_back(obj);
     }
     return {.ok = true};
+}
+
+std::unordered_map<int, ResolvedTemplateColor> resolveSavedTemplateColors(int templateID) {
+    std::unordered_map<int, ResolvedTemplateColor> resolved;
+    const auto& allColors = Mod::get()->getSavedValue<matjson::Value>(kSavedColorsKey);
+    const std::string key = std::to_string(templateID);
+    if (!allColors.contains(key) || !allColors[key].isObject()) {
+        return resolved;
+    }
+
+    auto* gm = GameManager::get();
+    std::unordered_map<int, Ref<ColorAction>> actions;
+    std::unordered_set<int> roots;
+
+    for (const auto& [chKey, defVal] : allColors[key]) {
+        const int ch = numFromString<int>(chKey).unwrapOr(0);
+        if (!isCustomChannel(ch) || !defVal.isString()) {
+            continue;
+        }
+        auto ca = Ref(ColorAction::create());
+        ca->setupFromString(defVal.asString().unwrapOr(""));
+        if (ca->m_playerColor == 1) {
+            ca->m_fromColor = gm->colorForIdx(gm->getPlayerColor());
+        } else if (ca->m_playerColor == 2) {
+            ca->m_fromColor = gm->colorForIdx(gm->getPlayerColor2());
+        }
+        actions[ch] = ca;
+        roots.insert(ch);
+    }
+
+    const auto ordered = collectCopyOrder(roots, [&](int ch) {
+        const auto it = actions.find(ch);
+        return (it != actions.end()) ? it->second->m_copyID : 0;
+    });
+
+    for (const int ch : ordered) {
+        const auto actionIt = actions.find(ch);
+        if (actionIt == actions.end()) {
+            continue;
+        }
+        auto* ca = actionIt->second.data();
+        ccColor3B rgb = ca->m_fromColor;
+        float opacity = ca->m_fromOpacity;
+
+        const auto parentIt = resolved.find(ca->m_copyID);
+        if (parentIt != resolved.end()) {
+            rgb = GameToolbox::transformColor(parentIt->second.rgb, ca->m_copyHSV);
+            if (ca->m_copyOpacity) {
+                opacity = parentIt->second.opacity;
+            }
+        } else if (ca->m_copyID >= 1000) {
+            if (auto* editor = LevelEditorLayer::get()) {
+                auto* em = editor->m_levelSettings->m_effectManager;
+                if (ca->m_copyID < static_cast<int>(em->m_colorActionVector.size())) {
+                    if (auto* specialCA = findColorAction(em, ca->m_copyID)) {
+                        rgb = GameToolbox::transformColor(specialCA->m_color, ca->m_copyHSV);
+                        if (ca->m_copyOpacity) {
+                            opacity = specialCA->m_currentOpacity;
+                        }
+                    }
+                }
+            }
+        }
+
+        resolved[ch] = {rgb, ca->m_blending, std::clamp(opacity, 0.f, 1.f)};
+    }
+    return resolved;
 }
 
 }

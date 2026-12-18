@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cocos2d.h>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -26,6 +27,14 @@ struct RemapPrepareResult {
     ColorRemapPlan plan;
     std::string error;
 };
+
+struct ResolvedTemplateColor {
+    cocos2d::ccColor3B rgb{255, 255, 255};
+    bool blending = false;
+    float opacity = 1.f;
+};
+
+std::unordered_map<int, ResolvedTemplateColor> resolveSavedTemplateColors(int templateID);
 
 std::unordered_set<int> extractCustomColorChannels(std::string_view saveStrings);
 

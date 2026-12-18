@@ -1,6 +1,7 @@
 #include "editor/ExtendedDecoration.hpp"
 #include "editor/SmartBlocks.hpp"
 #include "editor/TemplateColors.hpp"
+#include "utils/Lang.hpp"
 #include "utils/ObjectString.hpp"
 
 #include <Geode/binding/EditorUI.hpp>
@@ -426,7 +427,7 @@ bool verifyPastedObjects(CCArray* pasted, std::size_t expectedCount) {
     }
     if (static_cast<std::size_t>(pasted->count()) < expectedCount) {
         removeObjectsWithoutUndo(pasted);
-        Notification::create("Could not place decoration objects", NotificationIcon::Warning)->show();
+        Notification::create(tr("could-not-place-deco"), NotificationIcon::Warning)->show();
         return false;
     }
     return true;
@@ -435,19 +436,19 @@ bool verifyPastedObjects(CCArray* pasted, std::size_t expectedCount) {
 bool captureExtendedDecoration(CCArray* objects, bool quietIfEmpty) {
     auto* editorLayer = LevelEditorLayer::get();
     if (editorLayer->m_playbackMode != PlaybackMode::Not) {
-        Notification::create("Stop playtest first", NotificationIcon::Warning)->show();
+        Notification::create(tr("stop-playtest-first"), NotificationIcon::Warning)->show();
         return false;
     }
 
     auto* smartTemplate = activeSmartTemplate();
     if (!smartTemplate) {
-        Notification::create("Select a Smart Template first", NotificationIcon::Warning)->show();
+        Notification::create(tr("select-smart-template-first"), NotificationIcon::Warning)->show();
         return false;
     }
 
     if (!objects || objects->count() < 2) {
         if (!quietIfEmpty) {
-            Notification::create("Select 1 supported object and its decoration", NotificationIcon::Warning)->show();
+            Notification::create(tr("select-1-supported"), NotificationIcon::Warning)->show();
         }
         return false;
     }
@@ -471,7 +472,7 @@ bool captureExtendedDecoration(CCArray* objects, bool quietIfEmpty) {
 
     if (anchors.empty() || decoNodes.empty()) {
         if (!quietIfEmpty) {
-            Notification::create("Select 1 supported object and its decoration", NotificationIcon::Warning)->show();
+            Notification::create(tr("select-1-supported"), NotificationIcon::Warning)->show();
         }
         return false;
     }
@@ -479,7 +480,7 @@ bool captureExtendedDecoration(CCArray* objects, bool quietIfEmpty) {
     for (std::size_t i = 0; i < anchors.size(); ++i) {
         for (std::size_t j = i + 1; j < anchors.size(); ++j) {
             if (anchors[i].type == anchors[j].type) {
-                Notification::create("Ambiguous selection", NotificationIcon::Warning)->show();
+                Notification::create(tr("ambiguous-selection"), NotificationIcon::Warning)->show();
                 return false;
             }
         }
@@ -500,7 +501,7 @@ bool captureExtendedDecoration(CCArray* objects, bool quietIfEmpty) {
             }
         }
         if (matches > 1) {
-            Notification::create("Ambiguous selection", NotificationIcon::Warning)->show();
+            Notification::create(tr("ambiguous-selection"), NotificationIcon::Warning)->show();
             return false;
         }
         if (matches == 1) {
@@ -522,7 +523,7 @@ bool captureExtendedDecoration(CCArray* objects, bool quietIfEmpty) {
         for (auto* obj : buckets[i]) {
             const auto seg = shiftObjectString(obj->getSaveString(editorLayer), -anchors[i].pos.x, -anchors[i].pos.y);
             if (!seg) {
-                Notification::create("Could not capture decoration", NotificationIcon::Warning)->show();
+                Notification::create(tr("could-not-capture-deco"), NotificationIcon::Warning)->show();
                 return false;
             }
             tpl.segments.push_back(*seg);
@@ -532,7 +533,7 @@ bool captureExtendedDecoration(CCArray* objects, bool quietIfEmpty) {
 
     if (toSave.empty()) {
         if (!quietIfEmpty) {
-            Notification::create("No decoration captured", NotificationIcon::Warning)->show();
+            Notification::create(tr("no-deco-captured"), NotificationIcon::Warning)->show();
         }
         return false;
     }
@@ -549,7 +550,10 @@ bool captureExtendedDecoration(CCArray* objects, bool quietIfEmpty) {
     captureTemplateColors(smartTemplate->m_nameIndex, usedColors, editorLayer);
 
     Notification::create(
-        fmt::format("Captured {} {}", toSave.size(), toSave.size() == 1 ? "category" : "categories"),
+        fmt::format(
+            fmt::runtime(tr(toSave.size() == 1 ? "captured-category" : "captured-categories")),
+            toSave.size()
+        ),
         NotificationIcon::Info
     )->show();
     return true;
@@ -610,6 +614,31 @@ std::array<std::size_t, kExtendedCategoryCount> extendedTemplateObjectCounts() {
         }
     }
     return counts;
+}
+
+std::vector<std::pair<std::string, std::string>> activeExtendedDesigns() {
+    std::vector<std::pair<std::string, std::string>> designs;
+    auto* smartTemplate = activeSmartTemplate();
+    if (!smartTemplate) {
+        return designs;
+    }
+    for (std::size_t i = 0; i < kExtendedCategoryCount; ++i) {
+        const auto type = static_cast<ExtendedType>(i);
+        const auto* cat = findCategory(smartTemplate->m_nameIndex, type);
+        if (!cat || !cat->contains("segments") || !(*cat)["segments"].isArray()) {
+            continue;
+        }
+        std::string combined;
+        for (const auto& seg : (*cat)["segments"]) {
+            if (seg.isString()) {
+                combined += seg.asString().unwrapOr("");
+            }
+        }
+        if (!combined.empty()) {
+            designs.emplace_back(extendedTypeKey(type), std::move(combined));
+        }
+    }
+    return designs;
 }
 
 CCArray* pasteExtendedDecoration(const std::vector<ExtendedTarget>& targets) {

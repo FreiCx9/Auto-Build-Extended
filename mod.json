@@ -26,10 +26,24 @@
 	},
 	"resources": {
 		"files": [
-			"resources/template-base.txt"
-		]
+			"resources/template-base.txt",
+			"resources/lang/en.json",
+			"resources/lang/es.json"
+		],
+		"spritesheets": {
+			"Icons": [
+				"resources/icons/*.png"
+			]
+		}
 	},
 	"settings": {
+		"language": {
+			"type": "string",
+			"name": "Language",
+			"description": "UI language for Auto Build Extended.",
+			"default": "English",
+			"one-of": ["English", "Spanish"]
+		},
 		"entire-level": {
 			"type": "bool",
 			"name": "Use entire level if nothing is selected",
