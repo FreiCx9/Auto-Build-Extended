@@ -43,6 +43,7 @@ protected:
 
     bool init() override;
 
+    void rebuildContent();
     void buildMainTab(const cocos2d::CCSize& panelSize);
     void buildTemplatesTab(const cocos2d::CCSize& panelSize);
     void switchTab(bool showBuild);

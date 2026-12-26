@@ -18,6 +18,11 @@
 using namespace geode::prelude;
 using namespace autobuild;
 
+namespace {
+constexpr CCSize kPanelSize{356.f, 182.f};
+constexpr CCPoint kPanelOffset{0.f, -14.f};
+}
+
 bool AutoBuildPopup::init() {
     if (!Popup::init(396.f, 272.f)) {
         return false;
@@ -26,15 +31,58 @@ bool AutoBuildPopup::init() {
     this->setID("main-popup"_spr);
     this->setTitle(tr("popup-title"));
 
-    const CCSize panelSize{356.f, 182.f};
-    const CCPoint panelOffset{0.f, -14.f};
-
     auto* panel = NineSlice::create("square02b_001.png");
     panel->setID("actions-bg"_spr);
-    panel->setContentSize(panelSize);
+    panel->setContentSize(kPanelSize);
     panel->setColor({0, 0, 0});
     panel->setOpacity(75);
-    m_mainLayer->addChildAtPosition(panel, Anchor::Center, panelOffset);
+    m_mainLayer->addChildAtPosition(panel, Anchor::Center, kPanelOffset);
+
+    this->rebuildContent();
+
+    if (auto* infoSprite = CCSprite::createWithSpriteFrameName("GJ_infoIcon_001.png")) {
+        infoSprite->setScale(0.7f);
+        auto* infoButton = CCMenuItemSpriteExtra::create(infoSprite, this, menu_selector(AutoBuildPopup::onOpenInfo));
+        infoButton->setID("info-button"_spr);
+        m_buttonMenu->addChildAtPosition(infoButton, Anchor::TopRight, {-6.f, -6.f});
+    }
+
+    if (auto* settingsSprite = CCSprite::createWithSpriteFrameName("GJ_optionsBtn_001.png")) {
+        settingsSprite->setScale(0.55f);
+        auto* settingsButton = CCMenuItemSpriteExtra::create(settingsSprite, this, menu_selector(AutoBuildPopup::onOpenSettings));
+        settingsButton->setID("settings-button"_spr);
+        m_buttonMenu->addChildAtPosition(settingsButton, Anchor::BottomRight, {-4.f, 4.f});
+    }
+
+    WeakRef<AutoBuildPopup> self = this;
+    m_langListener = SettingChangedEventV3(Mod::get(), "language").listen([self](std::shared_ptr<SettingV3>) {
+        if (auto popup = self.lock(); popup && popup->getParent()) {
+            popup->rebuildContent();
+        }
+    });
+
+    return true;
+}
+
+void AutoBuildPopup::rebuildContent() {
+    const bool showBuild = m_showingBuild;
+
+    if (m_title) {
+        m_title->setString(tr("popup-title").c_str());
+    }
+
+    if (auto* oldTabs = m_mainLayer->getChildByID("tabs-menu"_spr)) {
+        oldTabs->removeFromParent();
+    }
+    if (m_buildTab) {
+        m_buildTab->removeFromParent();
+    }
+    if (m_templatesTab) {
+        m_templatesTab->removeFromParent();
+    }
+
+    m_prevDesignBtn = nullptr;
+    m_nextDesignBtn = nullptr;
 
     auto* tabMenu = CCMenu::create();
     tabMenu->setID("tabs-menu"_spr);
@@ -67,53 +115,21 @@ bool AutoBuildPopup::init() {
 
     m_buildTab = CCNode::create();
     m_buildTab->setID("build-tab"_spr);
-    m_buildTab->setContentSize(panelSize);
+    m_buildTab->setContentSize(kPanelSize);
     m_buildTab->setAnchorPoint({0.5f, 0.5f});
-    m_mainLayer->addChildAtPosition(m_buildTab, Anchor::Center, panelOffset);
+    m_mainLayer->addChildAtPosition(m_buildTab, Anchor::Center, kPanelOffset);
 
     m_templatesTab = CCNode::create();
     m_templatesTab->setID("templates-tab"_spr);
-    m_templatesTab->setContentSize(panelSize);
+    m_templatesTab->setContentSize(kPanelSize);
     m_templatesTab->setAnchorPoint({0.5f, 0.5f});
-    m_mainLayer->addChildAtPosition(m_templatesTab, Anchor::Center, panelOffset);
+    m_mainLayer->addChildAtPosition(m_templatesTab, Anchor::Center, kPanelOffset);
 
-    this->buildMainTab(panelSize);
-    this->buildTemplatesTab(panelSize);
+    this->buildMainTab(kPanelSize);
+    this->buildTemplatesTab(kPanelSize);
     this->refreshTemplatesList();
     this->refreshActiveTemplate();
-    this->switchTab(true);
-
-    if (auto* infoSprite = CCSprite::createWithSpriteFrameName("GJ_infoIcon_001.png")) {
-        infoSprite->setScale(0.7f);
-        auto* infoButton = CCMenuItemSpriteExtra::create(infoSprite, this, menu_selector(AutoBuildPopup::onOpenInfo));
-        infoButton->setID("info-button"_spr);
-        m_buttonMenu->addChildAtPosition(infoButton, Anchor::TopRight, {-6.f, -6.f});
-    }
-
-    if (auto* settingsSprite = CCSprite::createWithSpriteFrameName("GJ_optionsBtn_001.png")) {
-        settingsSprite->setScale(0.55f);
-        auto* settingsButton = CCMenuItemSpriteExtra::create(settingsSprite, this, menu_selector(AutoBuildPopup::onOpenSettings));
-        settingsButton->setID("settings-button"_spr);
-        m_buttonMenu->addChildAtPosition(settingsButton, Anchor::BottomRight, {-4.f, 4.f});
-    }
-
-    WeakRef<AutoBuildPopup> self = this;
-    m_langListener = SettingChangedEventV3(Mod::get(), "language").listen([self](std::shared_ptr<SettingV3>) {
-        auto popup = self.lock();
-        if (!popup || !popup->getParent()) {
-            return;
-        }
-        const bool showTemplates = !popup->m_showingBuild;
-        popup->onClose(nullptr);
-        if (auto* rebuilt = AutoBuildPopup::create()) {
-            rebuilt->show();
-            if (showTemplates) {
-                rebuilt->switchTab(false);
-            }
-        }
-    });
-
-    return true;
+    this->switchTab(showBuild);
 }
 
 void AutoBuildPopup::buildMainTab(const CCSize& panelSize) {
