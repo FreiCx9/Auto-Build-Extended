@@ -1,5 +1,6 @@
 #include "ui/AutoBuildPopup.hpp"
 #include "editor/ExtendedDecoration.hpp"
+#include "editor/SmartBlocks.hpp"
 #include "editor/TemplateColors.hpp"
 #include "utils/Lang.hpp"
 
@@ -590,6 +591,7 @@ void AutoBuildPopup::onDeleteTemplate(CCObject*) {
             const int id = target->m_nameIndex;
             clearExtendedTemplates(id);
             clearTemplateColors(id);
+            clearInteriorTemplateIfMatches(id);
             if (gm->m_smartTemplate == target.data()) {
                 gm->setActiveSmartTemplate(nullptr);
             }

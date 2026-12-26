@@ -9,6 +9,7 @@
 #include <vector>
 
 class GameObject;
+class GJSmartTemplate;
 class SmartGameObject;
 
 namespace autobuild {
@@ -34,6 +35,10 @@ std::string serializeSmartTargets(
 geode::Ref<cocos2d::CCArray> collectNearbyObjects(const std::vector<SmartTarget>& targets);
 std::vector<std::pair<SmartGameObject*, bool>> appendNearbySmartRefs(cocos2d::CCArray* buildObjects);
 std::optional<SmartTarget> normalizeSmartBlock(GameObject* obj);
+std::vector<SmartTarget> recognizeInteriorTargets(cocos2d::CCArray* objects);
+GJSmartTemplate* getInteriorSmartTemplate();
+void setInteriorSmartTemplate(int templateID);
+void clearInteriorTemplateIfMatches(int templateID);
 std::vector<SmartTarget> recognizeSmartTargets(cocos2d::CCArray* objects);
 bool placeSmartBlocks();
 bool pasteTemplateBase();

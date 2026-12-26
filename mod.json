@@ -55,6 +55,12 @@
 			"name": "Connect Slopes to Blocks",
 			"description": "Treat slopes and solid blocks as connected when generating decoration.",
 			"default": true
+		},
+		"connect-interior-to-exterior": {
+			"type": "bool",
+			"name": "Connect Interior to Exterior",
+			"description": "Treat interior and exterior blocks as connected neighbors when generating dual decoration.",
+			"default": false
 		}
 	}
 }

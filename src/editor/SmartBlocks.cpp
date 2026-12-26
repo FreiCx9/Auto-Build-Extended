@@ -16,6 +16,7 @@
 #include <fmt/format.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <set>
 #include <unordered_map>
@@ -33,9 +34,15 @@ constexpr float kScaleTolerance = 0.001f;
 constexpr float kRotationTolerance = 0.005f;
 // 2x1 slopes need extra room here
 constexpr float kNeighborMargin = 90.f;
+constexpr std::array<int, 1> kInteriorBlockIDs{5};
+constexpr const char* kInteriorTemplateKey = "interior-template-id";
 
 bool isSmartBlockID(int objectID) {
     return objectID == 2895 || objectID == 2896 || objectID == 2897;
+}
+
+bool isInteriorBlockID(int objectID) {
+    return std::find(kInteriorBlockIDs.begin(), kInteriorBlockIDs.end(), objectID) != kInteriorBlockIDs.end();
 }
 
 bool anglesEquivalent(double a, double b) {
@@ -313,6 +320,56 @@ std::optional<SmartTarget> normalizeSmartBlock(GameObject* obj) {
         return std::nullopt;
     }
     return makeSmartTarget(obj, obj->m_objectID, *rot);
+}
+
+std::vector<SmartTarget> recognizeInteriorTargets(CCArray* objects) {
+    std::vector<SmartTarget> out;
+    out.reserve(objects->count());
+    for (auto* obj : CCArrayExt<GameObject*, false>(objects)) {
+        if (!isInteriorBlockID(obj->m_objectID) ||
+            obj->m_isTrigger ||
+            !approxSize(obj->m_width, 30.f) ||
+            !approxSize(obj->m_height, 30.f)) {
+            continue;
+        }
+        const auto rot = validRotation(obj);
+        if (!rot) {
+            continue;
+        }
+        out.push_back(makeSmartTarget(obj, 2895, *rot));
+    }
+
+    std::sort(out.begin(), out.end(), lessSmartTarget);
+    out.erase(std::unique(out.begin(), out.end(), equalSmartTarget), out.end());
+    return out;
+}
+
+GJSmartTemplate* getInteriorSmartTemplate() {
+    const int id = Mod::get()->getSavedValue<int>(kInteriorTemplateKey, -1);
+    if (id < 0) {
+        return nullptr;
+    }
+    auto* templates = GameLevelManager::get()->m_smartTemplates;
+    if (!templates) {
+        return nullptr;
+    }
+    for (auto* tpl : CCArrayExt<GJSmartTemplate*, false>(templates)) {
+        if (tpl && tpl->m_nameIndex == id) {
+            return tpl;
+        }
+    }
+    return nullptr;
+}
+
+void setInteriorSmartTemplate(int templateID) {
+    Mod::get()->setSavedValue(kInteriorTemplateKey, templateID);
+    (void)Mod::get()->saveData();
+}
+
+void clearInteriorTemplateIfMatches(int templateID) {
+    if (Mod::get()->getSavedValue<int>(kInteriorTemplateKey, -1) == templateID) {
+        setInteriorSmartTemplate(-1);
+    }
 }
 
 std::vector<SmartTarget> recognizeSmartTargets(CCArray* objects) {

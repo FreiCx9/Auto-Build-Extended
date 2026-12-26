@@ -81,6 +81,7 @@ class $modify(AutoBuildSmartTemplateLayer, SetupSmartTemplateLayer) {
         if (target) {
             autobuild::clearExtendedTemplates(target->m_nameIndex);
             autobuild::clearTemplateColors(target->m_nameIndex);
+            autobuild::clearInteriorTemplateIfMatches(target->m_nameIndex);
         }
     }
 };
