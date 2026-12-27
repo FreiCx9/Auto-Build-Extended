@@ -24,6 +24,7 @@ protected:
     cocos2d::CCMenu* m_activeTemplateMenu = nullptr;
     CCMenuItemSpriteExtra* m_activeTemplateBtn = nullptr;
     cocos2d::CCLabelBMFont* m_activeTemplateLabel = nullptr;
+    cocos2d::CCLabelBMFont* m_interiorIndicatorLabel = nullptr;
     cocos2d::CCLabelBMFont* m_templateTitleLabel = nullptr;
     cocos2d::CCLabelBMFont* m_templateStatsLabel = nullptr;
     geode::ScrollLayer* m_templatesScroll = nullptr;
@@ -43,13 +44,14 @@ protected:
 
     bool init() override;
 
-    void rebuildContent();
+    void rebuildPopupContent();
     void buildMainTab(const cocos2d::CCSize& panelSize);
     void buildTemplatesTab(const cocos2d::CCSize& panelSize);
     void switchTab(bool showBuild);
     void refreshTemplatesList();
     void updateTemplateRowStyles();
     void refreshActiveTemplate();
+    void refreshInteriorIndicator();
     void refreshPreview();
 
     SetupSmartBlockLayer* createSmartBlockLayerFromSelection(cocos2d::CCArray* selected, bool requireSmartObjects);

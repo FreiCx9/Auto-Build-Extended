@@ -39,7 +39,7 @@
   "large-deco-warning": "Tamaño estimado de decoración: {} objetos/objetivos.\n\nDecorar demasiados objetos o usar plantillas complejas puede congelar o cerrar el juego.\n\nGuarda tu nivel antes de continuar.\n\nContinúa bajo tu propio riesgo.",
   "continue": "Continuar",
   "help-title": "Ayuda de Auto Build",
-  "help-body": "<cg>Decorar Layout:</c> Decora la selección con la plantilla activa.\n<cy>Reasignar Colores:</c> Conserva los colores usando canales libres.\n<cg>Poner Smart Blocks:</c> Convierte bloques y rampas en Smart Blocks.\n<cg>Pegar Base:</c> Pega las piezas guía para crear una plantilla.\n<cg>Guardar Estilos:</c> Guarda diseños seleccionados en la plantilla activa.\n<cb>Auto Build Nativo:</c> Abre el menú nativo de Smart Blocks del juego.\n<cj>Pestaña Plantillas:</c> Crea, elige, renombra, borra y previsualiza.",
+  "help-body": "<cg>Decorar Layout:</c> Decora la selección con la plantilla activa.\n<cy>Reasignar Colores:</c> Conserva los colores usando canales libres.\n<cg>Poner Smart Blocks:</c> Convierte bloques y rampas en Smart Blocks.\n<cg>Pegar Base:</c> Pega las piezas guía para crear una plantilla.\n<cg>Guardar Estilos:</c> Guarda diseños seleccionados en la plantilla activa.\n<cb>Auto Build Nativo:</c> Abre el menú nativo de Smart Blocks del juego.\n<cj>Pestaña Plantillas:</c> Crea, elige, renombra, borra y previsualiza.\n<cp>Avanzado:</c> Elige una plantilla interior para bloques ID 5.",
   "ok": "OK",
   "cat-spike-full": "Pincho Grande",
   "cat-spike-flat": "Pincho Plano",
@@ -87,5 +87,6 @@
   "no-free-channels-error": "No hay suficientes canales de color libres (1-999) en este nivel.",
   "advanced": "Avanzado",
   "advanced-templates-title": "Plantillas Avanzadas",
-  "interior-template": "Plantilla Interior"
+  "interior-template": "Plantilla Interior",
+  "interior-badge": "+ Interior: {}"
 }

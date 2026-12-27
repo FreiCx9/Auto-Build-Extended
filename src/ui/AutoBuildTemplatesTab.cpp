@@ -112,11 +112,13 @@ protected:
         int id = -1;
     };
     std::vector<Row> m_rows;
+    std::function<void()> m_onChange;
 
-    bool init() override {
+    bool init(std::function<void()> onChange) {
         if (!Popup::init(290.f, 210.f)) {
             return false;
         }
+        m_onChange = std::move(onChange);
         this->setID("advanced-templates-popup"_spr);
         this->setTitle(tr("advanced-templates-title"));
 
@@ -197,12 +199,15 @@ protected:
     void onSelectRow(CCObject* sender) {
         setInteriorSmartTemplate(sender->getTag());
         this->updateRowStyles();
+        if (m_onChange) {
+            m_onChange();
+        }
     }
 
 public:
-    static AdvancedTemplatesPopup* create() {
+    static AdvancedTemplatesPopup* create(std::function<void()> onChange = nullptr) {
         auto* ret = new AdvancedTemplatesPopup();
-        if (ret->init()) {
+        if (ret->init(std::move(onChange))) {
             ret->autorelease();
             return ret;
         }
@@ -450,7 +455,24 @@ void AutoBuildPopup::updateTemplateRowStyles() {
     }
 }
 
+void AutoBuildPopup::refreshInteriorIndicator() {
+    if (!m_interiorIndicatorLabel) {
+        return;
+    }
+    if (auto* interior = getInteriorSmartTemplate()) {
+        m_interiorIndicatorLabel->setString(
+            fmt::format(fmt::runtime(tr("interior-badge")), templateDisplayName(interior)).c_str()
+        );
+        m_interiorIndicatorLabel->limitLabelWidth(320.f, 0.27f, 0.18f);
+        m_interiorIndicatorLabel->setVisible(true);
+    } else {
+        m_interiorIndicatorLabel->setVisible(false);
+    }
+}
+
 void AutoBuildPopup::refreshActiveTemplate() {
+    this->refreshInteriorIndicator();
+
     auto* active = GameLevelManager::get()->m_smartTemplate;
     if (!active) {
         m_activeTemplateLabel->setString(tr("none").c_str());
@@ -724,7 +746,12 @@ void AutoBuildPopup::onDeleteTemplate(CCObject*) {
 }
 
 void AutoBuildPopup::onOpenAdvancedTemplates(CCObject*) {
-    if (auto* popup = AdvancedTemplatesPopup::create()) {
+    Ref<AutoBuildPopup> self = this;
+    if (auto* popup = AdvancedTemplatesPopup::create([self]() {
+        if (self->getParent()) {
+            self->refreshInteriorIndicator();
+        }
+    })) {
         popup->show();
     }
 }

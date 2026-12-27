@@ -38,7 +38,7 @@ bool AutoBuildPopup::init() {
     panel->setOpacity(75);
     m_mainLayer->addChildAtPosition(panel, Anchor::Center, kPanelOffset);
 
-    this->rebuildContent();
+    this->rebuildPopupContent();
 
     if (auto* infoSprite = CCSprite::createWithSpriteFrameName("GJ_infoIcon_001.png")) {
         infoSprite->setScale(0.7f);
@@ -57,14 +57,14 @@ bool AutoBuildPopup::init() {
     WeakRef<AutoBuildPopup> self = this;
     m_langListener = SettingChangedEventV3(Mod::get(), "language").listen([self](std::shared_ptr<SettingV3>) {
         if (auto popup = self.lock(); popup && popup->getParent()) {
-            popup->rebuildContent();
+            popup->rebuildPopupContent();
         }
     });
 
     return true;
 }
 
-void AutoBuildPopup::rebuildContent() {
+void AutoBuildPopup::rebuildPopupContent() {
     const bool showBuild = m_showingBuild;
 
     if (m_title) {
@@ -140,7 +140,13 @@ void AutoBuildPopup::buildMainTab(const CCSize& panelSize) {
     tplCard->setContentSize({cardWidth, 34.f});
     tplCard->setColor({95, 52, 22});
     tplCard->setOpacity(175);
-    m_buildTab->addChildAtPosition(tplCard, Anchor::Top, {0.f, -24.f});
+    m_buildTab->addChildAtPosition(tplCard, Anchor::Top, {0.f, -22.f});
+
+    m_interiorIndicatorLabel = CCLabelBMFont::create("", "bigFont.fnt");
+    m_interiorIndicatorLabel->setID("interior-indicator-label"_spr);
+    m_interiorIndicatorLabel->setColor({145, 225, 255});
+    m_interiorIndicatorLabel->setVisible(false);
+    m_buildTab->addChildAtPosition(m_interiorIndicatorLabel, Anchor::Top, {0.f, -44.f});
 
     m_activeTemplateMenu = CCMenu::create();
     m_activeTemplateMenu->setID("active-template-menu"_spr);

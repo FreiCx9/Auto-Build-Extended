@@ -408,7 +408,7 @@ DecorateResult decorateEditorLayout(bool ignoreWarning, bool remapColors) {
             }
             if (!slopeTargets.empty()) {
                 auto slopePrior = Ref(editorLayer->m_undoObjects->shallowCopy());
-                const auto slopePass = runNativePass(smartTemplate, hasSelection, slopeTargets, false, slopePrior, !remapColors, false, connectInterior);
+                const auto slopePass = runNativePass(smartTemplate, hasSelection, slopeTargets, false, slopePrior, !remapColors, false, false);
                 if (!slopePass.ok) {
                     removeObjectsWithoutUndo(exteriorObjects);
                     restoreHistoryAndSelection(editorUI, priorUndo, priorRedo, selectedObjects);

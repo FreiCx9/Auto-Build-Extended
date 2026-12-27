@@ -39,7 +39,7 @@
   "large-deco-warning": "Estimated decoration size: {} objects/targets.\n\nDecorating too many objects or using complex templates may freeze or crash the game.\n\nSave your level before continuing.\n\nProceed at your own risk.",
   "continue": "Continue",
   "help-title": "Auto Build Help",
-  "help-body": "<cg>Decorate Layout:</c> Decorates selection with the active template.\n<cy>Remap Colors:</c> Keeps template colors using free color channels.\n<cg>Place Smart Blocks:</c> Turns selected blocks and slopes into Smart Blocks.\n<cg>Paste Template Base:</c> Pastes guide pieces to build a new template.\n<cg>Save Designs:</c> Saves selected designs into the active template.\n<cb>Native Auto Build:</c> Opens the game's built-in Smart Block menu.\n<cj>Templates Tab:</c> Create, select, rename, delete, and preview.",
+  "help-body": "<cg>Decorate Layout:</c> Decorates selection with the active template.\n<cy>Remap Colors:</c> Keeps template colors using free color channels.\n<cg>Place Smart Blocks:</c> Turns selected blocks and slopes into Smart Blocks.\n<cg>Paste Template Base:</c> Pastes guide pieces to build a new template.\n<cg>Save Designs:</c> Saves selected designs into the active template.\n<cb>Native Auto Build:</c> Opens the game's built-in Smart Block menu.\n<cj>Templates Tab:</c> Create, select, rename, delete, and preview.\n<cp>Advanced:</c> Pick an interior template for ID 5 blocks.",
   "ok": "OK",
   "cat-spike-full": "Full Spike",
   "cat-spike-flat": "Flat Spike",
@@ -87,5 +87,6 @@
   "no-free-channels-error": "Not enough free color channels (1-999) available in this level.",
   "advanced": "Advanced",
   "advanced-templates-title": "Advanced Templates",
-  "interior-template": "Interior Template"
+  "interior-template": "Interior Template",
+  "interior-badge": "+ Interior: {}"
 }
