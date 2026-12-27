@@ -15,14 +15,14 @@ Extends GD's Auto Build system so you can decorate your layouts without placing 
 
 - Decorate selected supported objects using your own templates.
 - Automatically place Smart Blocks over selected supported blocks and slopes.
-- Create and paste extended templates through the native Auto Build menu.
+- Create and paste extended templates through the mod menu.
 
 ## How to use
 
 1. Open Auto Build Extended using the hammer button in the editor.
 2. Press **Paste Template Base** and decorate it.
-3. Open the native Auto Build menu, create a new template and press **Use** to activate it.
-4. Select the entire decorated template and press **Template** in the native Auto Build menu to save it.
+3. Open the mod menu and create a template.
+4. Select the entire decorated template and press **save designs**.
 5. Select the layout objects you want to decorate.
 6. Open Auto Build Extended again and press **Decorate Layout**.
 

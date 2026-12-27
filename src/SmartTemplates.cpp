@@ -9,6 +9,7 @@
 #include <Geode/binding/GJSmartPrefab.hpp>
 #include <Geode/binding/GJSmartTemplate.hpp>
 #include <Geode/binding/LevelEditorLayer.hpp>
+#include <Geode/modify/EditorUI.hpp>
 #include <Geode/modify/MenuLayer.hpp>
 #include <Geode/modify/SetupSmartBlockLayer.hpp>
 #include <Geode/modify/SetupSmartTemplateLayer.hpp>
@@ -142,6 +143,35 @@ class $modify(AutoBuildSmartBlockLayer, SetupSmartBlockLayer) {
         }
         if (autobuild::pasteActiveTemplate()) {
             this->onClose(nullptr);
+        }
+    }
+};
+
+class $modify(AutoBuildMemoryEditorUI, EditorUI) {
+    static void onModify(auto& self) {
+        (void)self.setHookPriority("EditorUI::addObjectsToSmartTemplate", Priority::Last);
+    }
+
+    void addObjectsToSmartTemplate(GJSmartTemplate* smartTemplate, CCArray* objects) {
+        constexpr unsigned int kBatchSize = 12;
+        if (!smartTemplate || !objects || objects->count() <= kBatchSize) {
+            EditorUI::addObjectsToSmartTemplate(smartTemplate, objects);
+            return;
+        }
+
+        Ref<GJSmartTemplate> keepTemplate = smartTemplate;
+        Ref<CCArray> keepObjects = objects;
+        auto* pool = CCPoolManager::sharedPoolManager();
+        const unsigned int total = keepObjects->count();
+        for (unsigned int start = 0; start < total; start += kBatchSize) {
+            const unsigned int end = std::min(total, start + kBatchSize);
+            pool->push();
+            auto* batch = CCArray::createWithCapacity(end - start);
+            for (unsigned int i = start; i < end; ++i) {
+                batch->addObject(keepObjects->objectAtIndex(i));
+            }
+            EditorUI::addObjectsToSmartTemplate(keepTemplate, batch);
+            pool->pop();
         }
     }
 };
