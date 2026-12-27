@@ -158,12 +158,28 @@ std::size_t pruneExistingDuplicates(
     return removedCount;
 }
 
+void dedupeTargets(std::vector<SmartTarget>& targets) {
+    if (targets.size() <= 1) {
+        return;
+    }
+    std::sort(targets.begin(), targets.end(), lessSmartTarget);
+    targets.erase(
+        std::unique(targets.begin(), targets.end(), [](const SmartTarget& a, const SmartTarget& b) {
+            return !lessSmartTarget(a, b) && !lessSmartTarget(b, a);
+        }),
+        targets.end()
+    );
+}
+
 NativePassResult runNativePass(
+    GJSmartTemplate* smartTemplate,
     bool hasSelection,
     const std::vector<SmartTarget>& targets,
     bool includeNearbyRefs,
     CCArray* priorUndo,
-    bool pruneDuplicates
+    bool pruneDuplicates,
+    bool isInteriorPass = false,
+    bool connectInterior = false
 ) {
     auto* editorLayer = LevelEditorLayer::get();
     auto* editorUI = EditorUI::get();
@@ -173,12 +189,13 @@ NativePassResult runNativePass(
 
     std::vector<SmartGameObject*> matchedExisting(targets.size(), nullptr);
     std::vector<SmartTarget> existingSmartKeys;
+    const bool collectExistingKeys = hasSelection || connectInterior;
     for (auto* obj : CCArrayExt<GameObject*, false>(contextObjects)) {
         const auto norm = normalizeSmartBlock(obj);
         if (!norm) {
             continue;
         }
-        if (hasSelection) {
+        if (collectExistingKeys) {
             existingSmartKeys.push_back(*norm);
         }
         if (const auto matchIndex = findSmartTargetIndex(targets, *norm)) {
@@ -201,15 +218,9 @@ NativePassResult runNativePass(
     }
 
     std::vector<SmartTarget> neighborRefs;
-    if (hasSelection) {
-        std::sort(existingSmartKeys.begin(), existingSmartKeys.end(), lessSmartTarget);
-        existingSmartKeys.erase(
-            std::unique(existingSmartKeys.begin(), existingSmartKeys.end(), [](const SmartTarget& a, const SmartTarget& b) {
-                return !lessSmartTarget(a, b) && !lessSmartTarget(b, a);
-            }),
-            existingSmartKeys.end()
-        );
-        if (!includeNearbyRefs) {
+    if (collectExistingKeys) {
+        dedupeTargets(existingSmartKeys);
+        if (hasSelection && !includeNearbyRefs && !isInteriorPass) {
             for (const auto& existing : existingSmartKeys) {
                 if ((existing.smartID == 2895) == (targets[0].smartID == 2895) &&
                     !findSmartTargetIndex(targets, existing)) {
@@ -217,15 +228,36 @@ NativePassResult runNativePass(
                 }
             }
         }
-        for (const auto& nearby : recognizeSmartTargets(contextObjects)) {
-            if (!includeNearbyRefs && (nearby.smartID == 2895) != (targets[0].smartID == 2895)) {
-                continue;
+
+        auto appendRefs = [&](const std::vector<SmartTarget>& candidates, bool filterKind) {
+            for (const auto& nearby : candidates) {
+                if (filterKind && (nearby.smartID == 2895) != (targets[0].smartID == 2895)) {
+                    continue;
+                }
+                if (!findSmartTargetIndex(targets, nearby) &&
+                    !std::binary_search(existingSmartKeys.begin(), existingSmartKeys.end(), nearby, lessSmartTarget)) {
+                    neighborRefs.push_back(nearby);
+                }
             }
-            if (!findSmartTargetIndex(targets, nearby) &&
-                !std::binary_search(existingSmartKeys.begin(), existingSmartKeys.end(), nearby, lessSmartTarget)) {
-                neighborRefs.push_back(nearby);
+        };
+
+        if (!isInteriorPass) {
+            if (hasSelection) {
+                appendRefs(recognizeSmartTargets(contextObjects), !includeNearbyRefs);
+            }
+            if (connectInterior) {
+                appendRefs(recognizeInteriorTargets(contextObjects), false);
+            }
+        } else {
+            if (hasSelection) {
+                appendRefs(recognizeInteriorTargets(contextObjects), false);
+            }
+            if (connectInterior) {
+                appendRefs(recognizeSmartTargets(contextObjects), false);
             }
         }
+
+        dedupeTargets(neighborRefs);
     }
 
     Ref<CCArray> tempSmartObjects;
@@ -245,7 +277,7 @@ NativePassResult runNativePass(
         : std::vector<std::pair<SmartGameObject*, bool>>{};
 
     editorUI->createSmartObjectsFromTemplate(
-        GameLevelManager::get()->m_smartTemplate,
+        smartTemplate,
         buildSmartObjects,
         false,
         true,
@@ -294,8 +326,9 @@ DecorateResult decorateEditorLayout(bool ignoreWarning, bool remapColors) {
     auto* sourceObjects = hasSelection ? selectedObjects.data() : editorLayer->m_objects;
 
     const auto recognized = recognizeSmartTargets(sourceObjects);
+    const auto interiorTargets = recognizeInteriorTargets(sourceObjects);
     auto extendedTargets = recognizeExtendedTargets(sourceObjects);
-    if (recognized.empty() && extendedTargets.empty()) {
+    if (recognized.empty() && interiorTargets.empty() && extendedTargets.empty()) {
         Notification::create(tr("no-compatible-layout"), NotificationIcon::Warning)->show();
         return {};
     }
@@ -306,14 +339,16 @@ DecorateResult decorateEditorLayout(bool ignoreWarning, bool remapColors) {
     });
 
     auto* smartTemplate = GameLevelManager::get()->m_smartTemplate;
+    auto* interiorTemplate = getInteriorSmartTemplate();
     const bool wantBlocks = smartTemplate && smartTemplate->m_prefabArrays->count() > 0 && !recognized.empty();
+    const bool wantInterior = interiorTemplate && interiorTemplate->m_prefabArrays->count() > 0 && !interiorTargets.empty();
     const bool wantExtended = !extendedTargets.empty();
-    if (!wantBlocks && !wantExtended) {
+    if (!wantBlocks && !wantInterior && !wantExtended) {
         Notification::create(tr("select-matching-template"), NotificationIcon::Warning)->show();
         return {};
     }
 
-    std::size_t targetCount = wantBlocks ? recognized.size() : 0;
+    std::size_t targetCount = (wantBlocks ? recognized.size() : 0) + (wantInterior ? interiorTargets.size() : 0);
     for (const auto& target : extendedTargets) {
         targetCount += extendedCounts[static_cast<std::size_t>(target.type)];
     }
@@ -330,18 +365,24 @@ DecorateResult decorateEditorLayout(bool ignoreWarning, bool remapColors) {
     auto priorUndo = Ref(editorLayer->m_undoObjects->shallowCopy());
     auto priorRedo = Ref(editorLayer->m_redoObjects->shallowCopy());
 
-    UndoObject* finalUndo = nullptr;
+    auto exteriorObjects = Ref(CCArray::create());
+    auto interiorObjects = Ref(CCArray::create());
+    bool createdByNative = false;
     std::size_t totalDupes = 0;
+    const bool connectInterior = Mod::get()->getSettingValue<bool>("connect-interior-to-exterior");
 
     if (wantBlocks) {
         const bool connectSlopes = Mod::get()->getSettingValue<bool>("connect-slopes-to-blocks");
         if (connectSlopes) {
-            const auto native = runNativePass(hasSelection, recognized, true, priorUndo, !remapColors);
+            const auto native = runNativePass(smartTemplate, hasSelection, recognized, true, priorUndo, !remapColors, false, connectInterior);
             if (!native.ok) {
                 restoreHistoryAndSelection(editorUI, priorUndo, priorRedo, selectedObjects);
                 return {};
             }
-            finalUndo = native.undo;
+            if (native.undo) {
+                exteriorObjects->addObjectsFromArray(native.undo->m_objects);
+                createdByNative = true;
+            }
             totalDupes += native.dupes;
         } else {
             std::vector<SmartTarget> blockTargets;
@@ -354,47 +395,54 @@ DecorateResult decorateEditorLayout(bool ignoreWarning, bool remapColors) {
                 }
             }
             if (!blockTargets.empty()) {
-                const auto blockPass = runNativePass(hasSelection, blockTargets, false, priorUndo, !remapColors);
+                const auto blockPass = runNativePass(smartTemplate, hasSelection, blockTargets, false, priorUndo, !remapColors, false, connectInterior);
                 if (!blockPass.ok) {
                     restoreHistoryAndSelection(editorUI, priorUndo, priorRedo, selectedObjects);
                     return {};
                 }
-                finalUndo = blockPass.undo;
+                if (blockPass.undo) {
+                    exteriorObjects->addObjectsFromArray(blockPass.undo->m_objects);
+                    createdByNative = true;
+                }
                 totalDupes += blockPass.dupes;
             }
             if (!slopeTargets.empty()) {
                 auto slopePrior = Ref(editorLayer->m_undoObjects->shallowCopy());
-                const auto slopePass = runNativePass(hasSelection, slopeTargets, false, slopePrior, !remapColors);
+                const auto slopePass = runNativePass(smartTemplate, hasSelection, slopeTargets, false, slopePrior, !remapColors, false, connectInterior);
                 if (!slopePass.ok) {
-                    if (finalUndo) {
-                        removeObjectsWithoutUndo(finalUndo->m_objects);
-                    }
+                    removeObjectsWithoutUndo(exteriorObjects);
                     restoreHistoryAndSelection(editorUI, priorUndo, priorRedo, selectedObjects);
                     return {};
                 }
-                totalDupes += slopePass.dupes;
                 if (slopePass.undo) {
-                    if (finalUndo) {
-                        finalUndo->m_objects->addObjectsFromArray(slopePass.undo->m_objects);
-                        Ref<UndoObject> mergedUndo = finalUndo;
-                        restoreUndoHistory(priorUndo);
-                        editorLayer->addToUndoList(mergedUndo, false);
-                    } else {
-                        finalUndo = slopePass.undo;
-                    }
+                    exteriorObjects->addObjectsFromArray(slopePass.undo->m_objects);
+                    createdByNative = true;
                 }
+                totalDupes += slopePass.dupes;
             }
         }
     }
 
-    const bool createdByNative = finalUndo != nullptr;
+    if (wantInterior) {
+        auto interiorPrior = Ref(editorLayer->m_undoObjects->shallowCopy());
+        const auto interiorPass = runNativePass(interiorTemplate, hasSelection, interiorTargets, connectInterior, interiorPrior, !remapColors, true, connectInterior);
+        if (!interiorPass.ok) {
+            removeObjectsWithoutUndo(exteriorObjects);
+            restoreHistoryAndSelection(editorUI, priorUndo, priorRedo, selectedObjects);
+            return {};
+        }
+        if (interiorPass.undo) {
+            interiorObjects->addObjectsFromArray(interiorPass.undo->m_objects);
+            createdByNative = true;
+        }
+        totalDupes += interiorPass.dupes;
+    }
 
     if (wantExtended) {
         auto* extPasted = pasteExtendedDecoration(extendedTargets);
         if (!extPasted) {
-            if (finalUndo) {
-                removeObjectsWithoutUndo(finalUndo->m_objects);
-            }
+            removeObjectsWithoutUndo(exteriorObjects);
+            removeObjectsWithoutUndo(interiorObjects);
             restoreHistoryAndSelection(editorUI, priorUndo, priorRedo, selectedObjects);
             return {};
         }
@@ -403,16 +451,11 @@ DecorateResult decorateEditorLayout(bool ignoreWarning, bool remapColors) {
             totalDupes += pruneExistingDuplicates(extPasted);
         }
         if (extPasted->count() > 0) {
-            if (finalUndo) {
-                finalUndo->m_objects->addObjectsFromArray(extPasted);
-            } else {
-                finalUndo = UndoObject::createWithArray(extPasted, UndoCommand::Paste);
-                editorLayer->addToUndoList(finalUndo, false);
-            }
+            exteriorObjects->addObjectsFromArray(extPasted);
         }
     }
 
-    if (!finalUndo) {
+    if (exteriorObjects->count() == 0 && interiorObjects->count() == 0) {
         restoreHistoryAndSelection(editorUI, priorUndo, priorRedo, selectedObjects);
         if (totalDupes > 0) {
             Notification::create(tr("no-new-deco-added"), NotificationIcon::Info)->show();
@@ -423,40 +466,70 @@ DecorateResult decorateEditorLayout(bool ignoreWarning, bool remapColors) {
     }
 
     if (remapColors) {
-        const auto prep = prepareGeneratedColorRemap(smartTemplate, finalUndo->m_objects);
-        if (!prep.ok) {
-            removeObjectsWithoutUndo(finalUndo->m_objects);
+        auto failRemap = [&](const std::string& error) -> DecorateResult {
+            removeObjectsWithoutUndo(exteriorObjects);
+            removeObjectsWithoutUndo(interiorObjects);
             restoreHistoryAndSelection(editorUI, priorUndo, priorRedo, selectedObjects);
-            FLAlertLayer::create(tr("remap-colors-title").c_str(), prep.error, tr("ok").c_str())->show();
+            FLAlertLayer::create(tr("remap-colors-title").c_str(), error, tr("ok").c_str())->show();
             return {};
+        };
+
+        RemapPrepareResult exteriorPrep;
+        if (exteriorObjects->count() > 0) {
+            exteriorPrep = prepareGeneratedColorRemap(smartTemplate, exteriorObjects);
+            if (!exteriorPrep.ok) {
+                return failRemap(exteriorPrep.error);
+            }
         }
 
-        totalDupes += pruneExistingDuplicates(finalUndo->m_objects, &prep.plan);
-        if (finalUndo->m_objects->count() == 0) {
+        RemapPrepareResult interiorPrep;
+        if (interiorObjects->count() > 0) {
+            interiorPrep = prepareGeneratedColorRemap(interiorTemplate, interiorObjects);
+            if (!interiorPrep.ok) {
+                return failRemap(interiorPrep.error);
+            }
+        }
+
+        if (exteriorObjects->count() > 0) {
+            totalDupes += pruneExistingDuplicates(exteriorObjects, &exteriorPrep.plan);
+        }
+        if (interiorObjects->count() > 0) {
+            totalDupes += pruneExistingDuplicates(interiorObjects, &interiorPrep.plan);
+        }
+        if (exteriorObjects->count() == 0 && interiorObjects->count() == 0) {
             restoreHistoryAndSelection(editorUI, priorUndo, priorRedo, selectedObjects);
             Notification::create(tr("no-new-deco-added"), NotificationIcon::Info)->show();
             return {};
         }
 
-        const auto commit = allocateAndCommitColorRemap(editorLayer, finalUndo->m_objects, prep.plan);
-        if (!commit.ok) {
-            removeObjectsWithoutUndo(finalUndo->m_objects);
-            restoreHistoryAndSelection(editorUI, priorUndo, priorRedo, selectedObjects);
-            FLAlertLayer::create(tr("remap-colors-title").c_str(), commit.error, tr("ok").c_str())->show();
-            return {};
+        if (exteriorObjects->count() > 0) {
+            if (const auto commit = allocateAndCommitColorRemap(editorLayer, exteriorObjects, exteriorPrep.plan); !commit.ok) {
+                return failRemap(commit.error);
+            }
+        }
+        if (interiorObjects->count() > 0) {
+            if (const auto commit = allocateAndCommitColorRemap(editorLayer, interiorObjects, interiorPrep.plan); !commit.ok) {
+                return failRemap(commit.error);
+            }
         }
     }
 
-    if (wantExtended || totalDupes > 0) {
-        applySelection(editorUI, finalUndo->m_objects);
-    }
+    auto allObjects = Ref(CCArray::create());
+    allObjects->addObjectsFromArray(exteriorObjects);
+    allObjects->addObjectsFromArray(interiorObjects);
+
+    restoreUndoHistory(priorUndo);
+    auto* finalUndo = UndoObject::createWithArray(allObjects, UndoCommand::Paste);
+    editorLayer->addToUndoList(finalUndo, false);
+
+    applySelection(editorUI, allObjects);
     if (!createdByNative) {
         editorLayer->m_buildStats.noteAction();
     }
     editorUI->updateSelectionUI();
     editorUI->updateObjectInfoLabel();
 
-    const auto createdObjects = static_cast<std::size_t>(finalUndo->m_objects->count());
+    const auto createdObjects = static_cast<std::size_t>(allObjects->count());
     if (totalDupes > 0) {
         Notification::create(
             fmt::format(fmt::runtime(tr("added-deco-dupes")), createdObjects, totalDupes),
