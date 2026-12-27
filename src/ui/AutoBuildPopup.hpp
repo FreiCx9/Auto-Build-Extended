@@ -71,6 +71,7 @@ protected:
     void onNewTemplate(cocos2d::CCObject*);
     void onRenameTemplate(cocos2d::CCObject*);
     void onDeleteTemplate(cocos2d::CCObject*);
+    void onOpenAdvancedTemplates(cocos2d::CCObject*);
     void onSaveSelectedDesigns(cocos2d::CCObject*);
     void onDecorateLayout(cocos2d::CCObject*);
     void onToggleRemapColors(cocos2d::CCObject* sender);

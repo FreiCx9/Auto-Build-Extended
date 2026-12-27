@@ -84,5 +84,8 @@
   "pasted-template-base": "Plantilla base pegada ({} objetos)",
   "updated-template-colors": "Definición de color actualizada en la plantilla",
   "missing-palette-error": "Esta plantilla no tiene colores guardados. Recréala en su nivel original o desactiva Reasignar Colores.",
-  "no-free-channels-error": "No hay suficientes canales de color libres (1-999) en este nivel."
+  "no-free-channels-error": "No hay suficientes canales de color libres (1-999) en este nivel.",
+  "advanced": "Avanzado",
+  "advanced-templates-title": "Plantillas Avanzadas",
+  "interior-template": "Plantilla Interior"
 }

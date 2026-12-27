@@ -84,5 +84,8 @@
   "pasted-template-base": "Pasted template base ({} objects)",
   "updated-template-colors": "Updated existing template color definition(s)",
   "missing-palette-error": "This template has no saved color data. Recreate it in its original level or disable Remap Colors.",
-  "no-free-channels-error": "Not enough free color channels (1-999) available in this level."
+  "no-free-channels-error": "Not enough free color channels (1-999) available in this level.",
+  "advanced": "Advanced",
+  "advanced-templates-title": "Advanced Templates",
+  "interior-template": "Interior Template"
 }

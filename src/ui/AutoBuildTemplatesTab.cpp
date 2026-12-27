@@ -98,6 +98,119 @@ std::string templateDisplayName(GJSmartTemplate* tpl) {
     return fmt::format(fmt::runtime(tr("template-numbered")), tpl->m_nameIndex);
 }
 
+void applyRowStyle(NineSlice* bg, CCLabelBMFont* label, bool active) {
+    bg->setColor(active ? ccColor3B{40, 125, 65} : ccColor3B{65, 36, 16});
+    bg->setOpacity(active ? 200 : 155);
+    label->setColor(active ? ccColor3B{185, 255, 200} : ccColor3B{255, 255, 255});
+}
+
+class AdvancedTemplatesPopup final : public geode::Popup {
+protected:
+    struct Row {
+        NineSlice* bg = nullptr;
+        CCLabelBMFont* label = nullptr;
+        int id = -1;
+    };
+    std::vector<Row> m_rows;
+
+    bool init() override {
+        if (!Popup::init(290.f, 210.f)) {
+            return false;
+        }
+        this->setID("advanced-templates-popup"_spr);
+        this->setTitle(tr("advanced-templates-title"));
+
+        auto* bg = NineSlice::create("square02b_001.png");
+        bg->setID("interior-template-bg"_spr);
+        bg->setContentSize({254.f, 148.f});
+        bg->setColor({0, 0, 0});
+        bg->setOpacity(75);
+        m_mainLayer->addChildAtPosition(bg, Anchor::Center, {0.f, -12.f});
+
+        auto* label = CCLabelBMFont::create(tr("interior-template").c_str(), "goldFont.fnt");
+        label->setID("interior-template-label"_spr);
+        label->limitLabelWidth(236.f, 0.45f, 0.22f);
+        bg->addChildAtPosition(label, Anchor::Top, {0.f, -14.f});
+
+        const CCSize viewSize{226.f, 110.f};
+        auto* scroll = ScrollLayer::create(viewSize);
+        scroll->setID("interior-templates-scroll"_spr);
+        scroll->ignoreAnchorPointForPosition(false);
+        scroll->setAnchorPoint({0.5f, 0.5f});
+        bg->addChildAtPosition(scroll, Anchor::BottomLeft, {viewSize.width * 0.5f + 8.f, viewSize.height * 0.5f + 8.f});
+
+        auto* scrollbar = Scrollbar::create(scroll);
+        scrollbar->setID("interior-templates-scrollbar"_spr);
+        scrollbar->setAnchorPoint({0.5f, 0.5f});
+        bg->addChildAtPosition(scrollbar, Anchor::Right, {-10.f, -12.f});
+
+        std::vector<std::pair<int, std::string>> rows;
+        rows.emplace_back(-1, tr("none"));
+        if (auto* templates = GameLevelManager::get()->m_smartTemplates) {
+            for (auto* tpl : CCArrayExt<GJSmartTemplate*, false>(templates)) {
+                if (tpl) {
+                    rows.emplace_back(tpl->m_nameIndex, templateDisplayName(tpl));
+                }
+            }
+        }
+
+        const float rowHeight = 28.f;
+        const float totalHeight = std::max(viewSize.height, static_cast<float>(rows.size()) * rowHeight);
+        scroll->m_contentLayer->setContentSize({viewSize.width, totalHeight});
+
+        auto* rowMenu = CCMenu::create();
+        rowMenu->setPosition({0.f, 0.f});
+        rowMenu->setContentSize({viewSize.width, totalHeight});
+        scroll->m_contentLayer->addChild(rowMenu);
+
+        float y = totalHeight - rowHeight * 0.5f;
+        for (const auto& [id, name] : rows) {
+            auto* rowBg = NineSlice::create("square02b_001.png");
+            rowBg->setContentSize({viewSize.width - 4.f, 24.f});
+
+            auto* rowLabel = CCLabelBMFont::create(name.c_str(), "bigFont.fnt");
+            rowLabel->limitLabelWidth(viewSize.width - 16.f, 0.38f, 0.2f);
+            rowBg->addChildAtPosition(rowLabel, Anchor::Center, {0.f, 0.f});
+
+            m_rows.push_back({rowBg, rowLabel, id});
+
+            auto* rowBtn = CCMenuItemSpriteExtra::create(rowBg, this, menu_selector(AdvancedTemplatesPopup::onSelectRow));
+            rowBtn->setTag(id);
+            rowBtn->setPosition({viewSize.width * 0.5f, y});
+            rowMenu->addChild(rowBtn);
+            y -= rowHeight;
+        }
+
+        this->updateRowStyles();
+        scroll->moveToTop();
+        return true;
+    }
+
+    void updateRowStyles() {
+        auto* selected = getInteriorSmartTemplate();
+        const int activeID = selected ? selected->m_nameIndex : -1;
+        for (const auto& row : m_rows) {
+            applyRowStyle(row.bg, row.label, row.id == activeID);
+        }
+    }
+
+    void onSelectRow(CCObject* sender) {
+        setInteriorSmartTemplate(sender->getTag());
+        this->updateRowStyles();
+    }
+
+public:
+    static AdvancedTemplatesPopup* create() {
+        auto* ret = new AdvancedTemplatesPopup();
+        if (ret->init()) {
+            ret->autorelease();
+            return ret;
+        }
+        delete ret;
+        return nullptr;
+    }
+};
+
 std::vector<PreviewDesign> collectTemplateDesigns(GJSmartTemplate* active) {
     std::vector<PreviewDesign> designs;
     if (!active) {
@@ -183,13 +296,13 @@ void AutoBuildPopup::buildTemplatesTab(const CCSize& panelSize) {
 
     auto* mgmtMenu = CCMenu::create();
     mgmtMenu->setID("template-mgmt-menu"_spr);
-    mgmtMenu->setContentSize({rightSize.width - 16.f, 24.f});
-    mgmtMenu->setLayout(SimpleRowLayout::create()->setGap(12.f));
+    mgmtMenu->setContentSize({rightSize.width - 12.f, 24.f});
+    mgmtMenu->setLayout(SimpleRowLayout::create()->setGap(6.f));
 
     auto* renameBg = NineSlice::create("GJ_button_04.png");
-    renameBg->setContentSize({30.f, 26.f});
+    renameBg->setContentSize({28.f, 24.f});
     if (auto* editIcon = CCSprite::createWithSpriteFrameName("icon-rename.png"_spr)) {
-        editIcon->setScale(20.f / std::max(1.f, editIcon->getContentSize().height));
+        editIcon->setScale(18.f / std::max(1.f, editIcon->getContentSize().height));
         renameBg->addChildAtPosition(editIcon, Anchor::Center, {0.f, 0.f});
     }
     auto* renameBtn = CCMenuItemSpriteExtra::create(renameBg, this, menu_selector(AutoBuildPopup::onRenameTemplate));
@@ -197,14 +310,23 @@ void AutoBuildPopup::buildTemplatesTab(const CCSize& panelSize) {
     mgmtMenu->addChild(renameBtn);
 
     auto* deleteBg = NineSlice::create("GJ_button_06.png");
-    deleteBg->setContentSize({30.f, 26.f});
+    deleteBg->setContentSize({28.f, 24.f});
     if (auto* trashIcon = CCSprite::createWithSpriteFrameName("icon-delete.png"_spr)) {
-        trashIcon->setScale(20.f / std::max(1.f, trashIcon->getContentSize().height));
+        trashIcon->setScale(18.f / std::max(1.f, trashIcon->getContentSize().height));
         deleteBg->addChildAtPosition(trashIcon, Anchor::Center, {0.f, 0.f});
     }
     auto* deleteBtn = CCMenuItemSpriteExtra::create(deleteBg, this, menu_selector(AutoBuildPopup::onDeleteTemplate));
     deleteBtn->setID("delete-template-button"_spr);
     mgmtMenu->addChild(deleteBtn);
+
+    auto* advancedBg = NineSlice::create("GJ_button_05.png");
+    advancedBg->setContentSize({68.f, 24.f});
+    auto* advancedLabel = CCLabelBMFont::create(tr("advanced").c_str(), "goldFont.fnt");
+    advancedLabel->limitLabelWidth(58.f, 0.36f, 0.2f);
+    advancedBg->addChildAtPosition(advancedLabel, Anchor::Center, {0.f, 1.f});
+    auto* advancedBtn = CCMenuItemSpriteExtra::create(advancedBg, this, menu_selector(AutoBuildPopup::onOpenAdvancedTemplates));
+    advancedBtn->setID("advanced-templates-button"_spr);
+    mgmtMenu->addChild(advancedBtn);
 
     mgmtMenu->updateLayout();
     infoBg->addChildAtPosition(mgmtMenu, Anchor::Top, {0.f, -39.f});
@@ -291,14 +413,10 @@ void AutoBuildPopup::refreshTemplatesList() {
 
         auto* rowBg = NineSlice::create("square02b_001.png");
         rowBg->setContentSize({viewSize.width - 4.f, 24.f});
-        rowBg->setColor(isActive ? ccColor3B{40, 125, 65} : ccColor3B{65, 36, 16});
-        rowBg->setOpacity(isActive ? 200 : 155);
 
         auto* label = CCLabelBMFont::create(templateDisplayName(tpl).c_str(), "bigFont.fnt");
         label->limitLabelWidth(viewSize.width - 16.f, 0.38f, 0.2f);
-        if (isActive) {
-            label->setColor({185, 255, 200});
-        }
+        applyRowStyle(rowBg, label, isActive);
         rowBg->addChildAtPosition(label, Anchor::Center, {0.f, 0.f});
 
         m_templateRowBgs.push_back(rowBg);
@@ -326,11 +444,9 @@ void AutoBuildPopup::updateTemplateRowStyles() {
     for (std::size_t i = 0; i < count; ++i) {
         auto* tpl = static_cast<GJSmartTemplate*>(glm->m_smartTemplates->objectAtIndex(i));
         const bool isActive = (tpl == active);
-        m_templateRowBgs[i]->setColor(isActive ? ccColor3B{40, 125, 65} : ccColor3B{65, 36, 16});
-        m_templateRowBgs[i]->setOpacity(isActive ? 200 : 155);
         m_templateRowLabels[i]->setString(templateDisplayName(tpl).c_str());
         m_templateRowLabels[i]->limitLabelWidth(maxLabelW, 0.38f, 0.2f);
-        m_templateRowLabels[i]->setColor(isActive ? ccColor3B{185, 255, 200} : ccColor3B{255, 255, 255});
+        applyRowStyle(m_templateRowBgs[i], m_templateRowLabels[i], isActive);
     }
 }
 
@@ -605,6 +721,12 @@ void AutoBuildPopup::onDeleteTemplate(CCObject*) {
         true,
         true
     );
+}
+
+void AutoBuildPopup::onOpenAdvancedTemplates(CCObject*) {
+    if (auto* popup = AdvancedTemplatesPopup::create()) {
+        popup->show();
+    }
 }
 
 void AutoBuildPopup::onSaveSelectedDesigns(CCObject*) {
