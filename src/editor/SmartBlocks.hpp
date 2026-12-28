@@ -41,6 +41,7 @@ GJSmartTemplate* getInteriorSmartTemplate();
 void setInteriorSmartTemplate(int templateID);
 void clearInteriorTemplateIfMatches(int templateID);
 std::vector<SmartTarget> recognizeSmartTargets(cocos2d::CCArray* objects);
+SmartTarget flipSmartTargetY(const SmartTarget& target, float centerY);
 bool placeSmartBlocks();
 bool pasteTemplateBase();
 bool pasteActiveTemplate();

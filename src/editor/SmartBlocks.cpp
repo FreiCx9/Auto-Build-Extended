@@ -67,9 +67,7 @@ bool equalSmartTarget(const SmartTarget& a, const SmartTarget& b) {
         a.flipY == b.flipY;
 }
 
-SmartTarget makeSmartTarget(GameObject* obj, int smartID, int rot) {
-    bool fx = obj->m_isFlipX;
-    bool fy = obj->m_isFlipY;
+SmartTarget canonicalizeSmartTarget(int smartID, cocos2d::CCPoint pos, int rot, bool fx, bool fy) {
     if (smartID == 2895) {
         rot = 0;
         fx = false;
@@ -90,11 +88,15 @@ SmartTarget makeSmartTarget(GameObject* obj, int smartID, int rot) {
     }
     return {
         .smartID = smartID,
-        .pos = obj->getPosition(),
+        .pos = pos,
         .rotation = rot,
         .flipX = fx,
         .flipY = fy,
     };
+}
+
+SmartTarget makeSmartTarget(GameObject* obj, int smartID, int rot) {
+    return canonicalizeSmartTarget(smartID, obj->getPosition(), rot, obj->m_isFlipX, obj->m_isFlipY);
 }
 
 bool approxSize(float value, float target) {
@@ -111,6 +113,40 @@ std::optional<int> validRotation(GameObject* obj) {
         return std::nullopt;
     }
     return snapOrthogonalRotation(*rot);
+}
+
+std::optional<std::pair<int, int>> classifyLayoutTarget(GameObject* obj) {
+    if (!obj || obj->m_isTrigger || isSmartBlockID(obj->m_objectID)) {
+        return std::nullopt;
+    }
+    if (isInteriorBlockID(obj->m_objectID) &&
+        approxSize(obj->m_width, 30.f) &&
+        approxSize(obj->m_height, 30.f)) {
+        if (const auto rot = validRotation(obj)) {
+            return std::pair{2895, *rot};
+        }
+        return std::nullopt;
+    }
+    if (obj->m_isNoTouch || !approxSize(obj->m_height, 30.f)) {
+        return std::nullopt;
+    }
+    int smartID = 0;
+    if (obj->m_objectType == GameObjectType::Solid && approxSize(obj->m_width, 30.f)) {
+        smartID = 2895;
+    } else if (obj->m_objectType == GameObjectType::Slope && !obj->m_slopeIsHazard) {
+        if (approxSize(obj->m_width, 30.f)) {
+            smartID = 2896;
+        } else if (approxSize(obj->m_width, 60.f)) {
+            smartID = 2897;
+        }
+    }
+    if (smartID == 0) {
+        return std::nullopt;
+    }
+    if (const auto rot = validRotation(obj)) {
+        return std::pair{smartID, *rot};
+    }
+    return std::nullopt;
 }
 
 }
@@ -427,6 +463,15 @@ std::vector<SmartTarget> recognizeSmartTargets(CCArray* objects) {
     std::sort(out.begin(), out.end(), lessSmartTarget);
     out.erase(std::unique(out.begin(), out.end(), equalSmartTarget), out.end());
     return out;
+}
+
+SmartTarget flipSmartTargetY(const SmartTarget& target, float centerY) {
+    const cocos2d::CCPoint pos{target.pos.x, 2.f * centerY - target.pos.y};
+    if (target.smartID == 2895) {
+        return canonicalizeSmartTarget(2895, pos, 0, false, false);
+    }
+    const int rot = (360 - target.rotation) % 360;
+    return canonicalizeSmartTarget(target.smartID, pos, rot, target.flipX, !target.flipY);
 }
 
 bool placeSmartBlocks() {
