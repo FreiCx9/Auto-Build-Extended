@@ -148,17 +148,17 @@ void AutoBuildPopup::buildMainTab(const CCSize& panelSize) {
     m_interiorIndicatorLabel->setVisible(false);
     m_buildTab->addChildAtPosition(m_interiorIndicatorLabel, Anchor::Top, {0.f, -44.f});
 
-    m_activeTemplateMenu = CCMenu::create();
-    m_activeTemplateMenu->setID("active-template-menu"_spr);
-    m_activeTemplateMenu->setContentSize({cardWidth - 16.f, 26.f});
-    m_activeTemplateMenu->setLayout(
+    auto* activeTemplateMenu = CCMenu::create();
+    activeTemplateMenu->setID("active-template-menu"_spr);
+    activeTemplateMenu->setContentSize({cardWidth - 16.f, 26.f});
+    activeTemplateMenu->setLayout(
         SimpleRowLayout::create()
             ->setGap(10.f)
     );
 
     auto* prefixLabel = CCLabelBMFont::create(tr("active-template").c_str(), "goldFont.fnt");
     prefixLabel->setScale(0.45f);
-    m_activeTemplateMenu->addChild(prefixLabel);
+    activeTemplateMenu->addChild(prefixLabel);
 
     auto* pillBg = NineSlice::create("square02b_001.png");
     pillBg->setContentSize({180.f, 24.f});
@@ -176,15 +176,15 @@ void AutoBuildPopup::buildMainTab(const CCSize& panelSize) {
         pillBg->addChildAtPosition(arrow, Anchor::Right, {-10.f, 0.f});
     }
 
-    m_activeTemplateBtn = CCMenuItemSpriteExtra::create(
+    auto* activeTemplateBtn = CCMenuItemSpriteExtra::create(
         pillBg,
         this,
         menu_selector(AutoBuildPopup::onSelectTemplatesTab)
     );
-    m_activeTemplateBtn->setID("active-template-button"_spr);
-    m_activeTemplateMenu->addChild(m_activeTemplateBtn);
-    m_activeTemplateMenu->updateLayout();
-    tplCard->addChildAtPosition(m_activeTemplateMenu, Anchor::Center, {0.f, 0.f});
+    activeTemplateBtn->setID("active-template-button"_spr);
+    activeTemplateMenu->addChild(activeTemplateBtn);
+    activeTemplateMenu->updateLayout();
+    tplCard->addChildAtPosition(activeTemplateMenu, Anchor::Center, {0.f, 0.f});
 
     auto* heroCard = NineSlice::create("square02b_001.png");
     heroCard->setID("hero-card"_spr);

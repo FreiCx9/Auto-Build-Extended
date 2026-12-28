@@ -37,14 +37,14 @@ constexpr std::string_view kSavedTemplatesKey = "extended-templates";
 struct RelativeTransform {
     bool flipX = false;
     bool flipY = false;
-    int rotationCW = 0;
+    float rotationCW = 0.f;
 
     bool operator==(const RelativeTransform&) const = default;
 };
 
 struct ExtendedTemplate {
     std::vector<std::string> segments;
-    int baseRot = 0;
+    float baseRot = 0.f;
     bool baseFlipX = false;
     bool baseFlipY = false;
 };
@@ -101,7 +101,7 @@ std::optional<ExtendedTemplate> loadExtendedTemplate(int templateID, ExtendedTyp
 
     return ExtendedTemplate{
         .segments = std::move(segments),
-        .baseRot = cat["rot"].as<int>().unwrapOr(0),
+        .baseRot = normalizeAngle(static_cast<float>(cat["rot"].as<double>().unwrapOr(0.0))),
         .baseFlipX = cat["flipX"].as<bool>().unwrapOr(false),
         .baseFlipY = cat["flipY"].as<bool>().unwrapOr(false),
     };
@@ -219,15 +219,15 @@ RelativeTransform computeRelativeTransform(
 ) {
     const bool baseMirrored = tpl.baseFlipX != tpl.baseFlipY;
     const bool targetMirrored = target.flipX != target.flipY;
-    const int baseAngle = (tpl.baseRot + (tpl.baseFlipX ? 180 : 0)) % 360;
-    const int targetAngle = (target.rotation + (target.flipX ? 180 : 0)) % 360;
+    const float baseAngle = normalizeAngle(tpl.baseRot + (tpl.baseFlipX ? 180.f : 0.f));
+    const float targetAngle = normalizeAngle(target.rotation + (target.flipX ? 180.f : 0.f));
 
     if (baseMirrored == targetMirrored) {
-        return {.rotationCW = (targetAngle - baseAngle + 360) % 360};
+        return {.rotationCW = normalizeAngle(targetAngle - baseAngle)};
     }
 
-    const int rotAfterFlipX = (targetAngle + baseAngle + 180) % 360;
-    if (rotAfterFlipX == 180) {
+    const float rotAfterFlipX = normalizeAngle(targetAngle + baseAngle + 180.f);
+    if (rotAfterFlipX == 180.f) {
         return {.flipY = true};
     }
     return {.flipX = true, .rotationCW = rotAfterFlipX};
@@ -262,7 +262,7 @@ std::optional<ExtendedTarget> recognizeExtendedTarget(GameObject* obj) {
         return std::nullopt;
     }
 
-    const auto rot = validRotation(obj);
+    const auto rot = validFreeRotation(obj);
     if (!rot) {
         return std::nullopt;
     }
@@ -347,8 +347,8 @@ std::optional<std::vector<std::string>> bakeVariant(
     if (tf.flipX) {
         editorUI->flipObjectsX(pasted);
     }
-    if (tf.rotationCW != 0) {
-        editorUI->rotateObjects(pasted, static_cast<float>(tf.rotationCW), CCPointZero, false);
+    if (tf.rotationCW != 0.f) {
+        editorUI->rotateObjects(pasted, tf.rotationCW, CCPointZero, false);
     }
 
     for (auto* go : groupParents) {
@@ -378,7 +378,7 @@ const std::vector<std::string>* getVariantSegments(
     const ExtendedTemplate& tpl,
     const RelativeTransform& tf
 ) {
-    if (!tf.flipX && !tf.flipY && tf.rotationCW == 0) {
+    if (!tf.flipX && !tf.flipY && tf.rotationCW == 0.f) {
         return &tpl.segments;
     }
     for (const auto& entry : variants) {

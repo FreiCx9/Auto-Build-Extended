@@ -22,7 +22,8 @@ struct SmartTarget {
     bool flipY = false;
 };
 
-std::optional<int> validRotation(GameObject* obj);
+float normalizeAngle(float deg);
+std::optional<float> validFreeRotation(GameObject* obj);
 bool lessSmartTarget(const SmartTarget& a, const SmartTarget& b);
 std::optional<std::size_t> findSmartTargetIndex(
     const std::vector<SmartTarget>& sortedTargets,

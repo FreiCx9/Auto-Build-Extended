@@ -105,6 +105,43 @@ int cellCoord(float value, float cellSize) {
     return static_cast<int>(std::floor(value / cellSize));
 }
 
+std::optional<int> validRotation(GameObject* obj) {
+    const auto rot = validFreeRotation(obj);
+    if (!rot) {
+        return std::nullopt;
+    }
+    return snapOrthogonalRotation(*rot);
+}
+
+}
+
+float normalizeAngle(float deg) {
+    double norm = std::fmod(static_cast<double>(deg), 360.0);
+    if (norm < 0.0) {
+        norm += 360.0;
+    }
+    norm = std::round(norm * 100.0) / 100.0;
+    if (norm >= 360.0 || norm == 0.0) {
+        return 0.f;
+    }
+    return static_cast<float>(norm);
+}
+
+std::optional<float> validFreeRotation(GameObject* obj) {
+    if (std::abs(obj->getSkewX()) > kRotationTolerance ||
+        std::abs(obj->getSkewY()) > kRotationTolerance ||
+        std::abs(obj->getRScaleX() - 1.f) > kScaleTolerance ||
+        std::abs(obj->getRScaleY() - 1.f) > kScaleTolerance) {
+        return std::nullopt;
+    }
+
+    const float rotX = obj->getRotationX();
+    const float rotY = obj->getRotationY();
+    if (!std::isfinite(rotX) || !std::isfinite(rotY) ||
+        !anglesEquivalent(rotX, rotY)) {
+        return std::nullopt;
+    }
+    return normalizeAngle(rotX);
 }
 
 // empty pastes mess with undo/redo too
@@ -116,23 +153,6 @@ void restoreUndoHistory(CCArray* priorUndo, CCArray* priorRedo) {
         editorLayer->m_redoObjects->removeAllObjects();
         editorLayer->m_redoObjects->addObjectsFromArray(priorRedo);
     }
-}
-
-std::optional<int> validRotation(GameObject* obj) {
-    if (std::abs(obj->getSkewX()) > kRotationTolerance ||
-        std::abs(obj->getSkewY()) > kRotationTolerance ||
-        std::abs(obj->getRScaleX() - 1.f) > kScaleTolerance ||
-        std::abs(obj->getRScaleY() - 1.f) > kScaleTolerance) {
-        return std::nullopt;
-    }
-
-    const float rotX = obj->getRotationX();
-    const float rotY = obj->getRotationY();
-    const auto rot = snapOrthogonalRotation(rotX);
-    if (!rot || !anglesEquivalent(rotY, *rot) || !anglesEquivalent(rotX, rotY)) {
-        return std::nullopt;
-    }
-    return rot;
 }
 
 bool lessSmartTarget(const SmartTarget& a, const SmartTarget& b) {

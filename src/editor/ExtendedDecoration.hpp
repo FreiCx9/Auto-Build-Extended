@@ -35,7 +35,7 @@ inline constexpr std::size_t kExtendedCategoryCount = 18;
 struct ExtendedTarget {
     ExtendedType type = ExtendedType::SpikeFull;
     cocos2d::CCPoint pos;
-    int rotation = 0;
+    float rotation = 0.f;
     bool flipX = false;
     bool flipY = false;
 };

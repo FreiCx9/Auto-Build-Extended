@@ -21,8 +21,6 @@ protected:
     geode::NineSlice* m_templatesTabBg = nullptr;
     bool m_showingBuild = true;
 
-    cocos2d::CCMenu* m_activeTemplateMenu = nullptr;
-    CCMenuItemSpriteExtra* m_activeTemplateBtn = nullptr;
     cocos2d::CCLabelBMFont* m_activeTemplateLabel = nullptr;
     cocos2d::CCLabelBMFont* m_interiorIndicatorLabel = nullptr;
     cocos2d::CCLabelBMFont* m_templateTitleLabel = nullptr;
