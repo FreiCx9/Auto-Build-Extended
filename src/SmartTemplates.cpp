@@ -9,6 +9,7 @@
 #include <Geode/binding/GJSmartPrefab.hpp>
 #include <Geode/binding/GJSmartTemplate.hpp>
 #include <Geode/binding/LevelEditorLayer.hpp>
+#include <Geode/binding/SmartGameObject.hpp>
 #include <Geode/modify/EditorUI.hpp>
 #include <Geode/modify/MenuLayer.hpp>
 #include <Geode/modify/SetupSmartBlockLayer.hpp>
@@ -16,6 +17,7 @@
 #include <Geode/utils/cocos.hpp>
 
 #include <unordered_set>
+#include <vector>
 
 using namespace geode::prelude;
 
@@ -153,8 +155,26 @@ class $modify(AutoBuildMemoryEditorUI, EditorUI) {
     }
 
     void addObjectsToSmartTemplate(GJSmartTemplate* smartTemplate, CCArray* objects) {
-        constexpr unsigned int kBatchSize = 12;
-        if (!smartTemplate || !objects || objects->count() <= kBatchSize) {
+        constexpr std::size_t kBatchSize = 12;
+        if (!smartTemplate || !objects) {
+            EditorUI::addObjectsToSmartTemplate(smartTemplate, objects);
+            return;
+        }
+
+        std::vector<SmartGameObject*> allSmarts;
+        std::vector<SmartGameObject*> activeSmarts;
+        for (auto* obj : CCArrayExt<GameObject*, false>(objects)) {
+            if (!obj || obj->m_classType != GameObjectClassType::Smart) {
+                continue;
+            }
+            auto* smart = static_cast<SmartGameObject*>(obj);
+            allSmarts.push_back(smart);
+            if (!smart->m_referenceOnly) {
+                activeSmarts.push_back(smart);
+            }
+        }
+
+        if (activeSmarts.size() <= kBatchSize) {
             EditorUI::addObjectsToSmartTemplate(smartTemplate, objects);
             return;
         }
@@ -162,16 +182,32 @@ class $modify(AutoBuildMemoryEditorUI, EditorUI) {
         Ref<GJSmartTemplate> keepTemplate = smartTemplate;
         Ref<CCArray> keepObjects = objects;
         auto* pool = CCPoolManager::sharedPoolManager();
-        const unsigned int total = keepObjects->count();
-        for (unsigned int start = 0; start < total; start += kBatchSize) {
-            const unsigned int end = std::min(total, start + kBatchSize);
+
+        for (auto* smart : activeSmarts) {
+            smart->m_referenceOnly = true;
+        }
+
+        for (std::size_t start = 0; start < activeSmarts.size(); start += kBatchSize) {
+            const auto end = std::min(activeSmarts.size(), start + kBatchSize);
+            for (std::size_t i = start; i < end; ++i) {
+                activeSmarts[i]->m_referenceOnly = false;
+            }
+
             pool->push();
-            auto* batch = CCArray::createWithCapacity(end - start);
-            for (unsigned int i = start; i < end; ++i) {
-                batch->addObject(keepObjects->objectAtIndex(i));
+            auto* batch = CCArray::createWithCapacity(static_cast<unsigned int>(allSmarts.size()));
+            for (auto* smart : allSmarts) {
+                batch->addObject(smart);
             }
             EditorUI::addObjectsToSmartTemplate(keepTemplate, batch);
             pool->pop();
+
+            for (std::size_t i = start; i < end; ++i) {
+                activeSmarts[i]->m_referenceOnly = true;
+            }
+        }
+
+        for (auto* smart : activeSmarts) {
+            smart->m_referenceOnly = false;
         }
     }
 };
