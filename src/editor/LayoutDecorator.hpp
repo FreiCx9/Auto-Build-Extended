@@ -9,6 +9,6 @@ struct DecorateResult {
     std::size_t confirmCount = 0;
 };
 
-DecorateResult decorateEditorLayout(bool ignoreWarning = false, bool remapColors = false);
+DecorateResult decorateEditorLayout(bool ignoreWarning = false, bool remapColors = false, bool flipY = false);
 
 }

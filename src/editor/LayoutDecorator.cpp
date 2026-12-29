@@ -19,6 +19,9 @@
 #include <fmt/format.h>
 
 #include <algorithm>
+#include <cmath>
+#include <limits>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -171,37 +174,71 @@ void dedupeTargets(std::vector<SmartTarget>& targets) {
     );
 }
 
+void flipObjectsAroundY(EditorUI* editorUI, CCArray* objects, float centerY) {
+    if (!objects || objects->count() == 0) {
+        return;
+    }
+    auto* first = static_cast<GameObject*>(objects->objectAtIndex(0));
+    const float yBefore = first->getPositionY();
+    editorUI->flipObjectsY(objects);
+    const float yAfter = first->getPositionY();
+    const float dy = (2.f * centerY - yBefore) - yAfter;
+    if (std::abs(dy) > 1e-4f) {
+        for (auto* obj : CCArrayExt<GameObject*, false>(objects)) {
+            editorUI->moveObject(obj, {0.f, dy});
+        }
+    }
+}
+
 NativePassResult runNativePass(
     GJSmartTemplate* smartTemplate,
     bool hasSelection,
-    const std::vector<SmartTarget>& targets,
+    const std::vector<SmartTarget>& inputTargets,
     bool includeNearbyRefs,
     CCArray* priorUndo,
     bool pruneDuplicates,
     bool isInteriorPass = false,
-    bool connectInterior = false
+    bool connectInterior = false,
+    std::optional<float> flipCenterY = std::nullopt,
+    const std::vector<SmartTarget>* crossRefs = nullptr
 ) {
     auto* editorLayer = LevelEditorLayer::get();
     auto* editorUI = EditorUI::get();
-    auto contextObjects = hasSelection
-        ? collectNearbyObjects(targets)
-        : Ref(editorLayer->m_objects);
+
+    std::vector<SmartTarget> flippedTargets;
+    const std::vector<SmartTarget>& targets = [&]() -> const std::vector<SmartTarget>& {
+        if (!flipCenterY) {
+            return inputTargets;
+        }
+        flippedTargets.reserve(inputTargets.size());
+        for (const auto& t : inputTargets) {
+            flippedTargets.push_back(flipSmartTargetY(t, *flipCenterY));
+        }
+        dedupeTargets(flippedTargets);
+        return flippedTargets;
+    }();
 
     std::vector<SmartGameObject*> matchedExisting(targets.size(), nullptr);
     std::vector<SmartTarget> existingSmartKeys;
-    const bool collectExistingKeys = hasSelection || connectInterior;
-    for (auto* obj : CCArrayExt<GameObject*, false>(contextObjects)) {
-        const auto norm = normalizeSmartBlock(obj);
-        if (!norm) {
-            continue;
-        }
-        if (collectExistingKeys) {
-            existingSmartKeys.push_back(*norm);
-        }
-        if (const auto matchIndex = findSmartTargetIndex(targets, *norm)) {
-            auto* smartNode = static_cast<SmartGameObject*>(obj);
-            if (!smartNode->m_referenceOnly) {
-                matchedExisting[*matchIndex] = smartNode;
+    const bool useExisting = !flipCenterY;
+    const bool collectExistingKeys = useExisting && (hasSelection || connectInterior);
+    auto contextObjects = useExisting
+        ? (hasSelection ? collectNearbyObjects(targets) : Ref(editorLayer->m_objects))
+        : Ref<CCArray>();
+    if (useExisting && contextObjects) {
+        for (auto* obj : CCArrayExt<GameObject*, false>(contextObjects)) {
+            const auto norm = normalizeSmartBlock(obj);
+            if (!norm) {
+                continue;
+            }
+            if (collectExistingKeys) {
+                existingSmartKeys.push_back(*norm);
+            }
+            if (const auto matchIndex = findSmartTargetIndex(targets, *norm)) {
+                auto* smartNode = static_cast<SmartGameObject*>(obj);
+                if (!smartNode->m_referenceOnly) {
+                    matchedExisting[*matchIndex] = smartNode;
+                }
             }
         }
     }
@@ -218,7 +255,15 @@ NativePassResult runNativePass(
     }
 
     std::vector<SmartTarget> neighborRefs;
-    if (collectExistingKeys) {
+    if (flipCenterY && connectInterior && crossRefs) {
+        for (const auto& ref : *crossRefs) {
+            const auto flippedRef = flipSmartTargetY(ref, *flipCenterY);
+            if (!findSmartTargetIndex(targets, flippedRef)) {
+                neighborRefs.push_back(flippedRef);
+            }
+        }
+        dedupeTargets(neighborRefs);
+    } else if (collectExistingKeys) {
         dedupeTargets(existingSmartKeys);
         if (hasSelection && !includeNearbyRefs && !isInteriorPass) {
             for (const auto& existing : existingSmartKeys) {
@@ -272,7 +317,7 @@ NativePassResult runNativePass(
         buildSmartObjects->addObjectsFromArray(pasted);
     }
 
-    const auto nearbyRestore = includeNearbyRefs
+    const auto nearbyRestore = (useExisting && includeNearbyRefs)
         ? appendNearbySmartRefs(buildSmartObjects)
         : std::vector<std::pair<SmartGameObject*, bool>>{};
 
@@ -298,6 +343,10 @@ NativePassResult runNativePass(
         return {.ok = true};
     }
 
+    if (flipCenterY) {
+        flipObjectsAroundY(editorUI, lastUndo->m_objects, *flipCenterY);
+    }
+
     const auto dupes = pruneDuplicates ? pruneExistingDuplicates(lastUndo->m_objects) : 0;
     if (lastUndo->m_objects->count() == 0) {
         restoreUndoHistory(priorUndo);
@@ -309,7 +358,7 @@ NativePassResult runNativePass(
 
 }
 
-DecorateResult decorateEditorLayout(bool ignoreWarning, bool remapColors) {
+DecorateResult decorateEditorLayout(bool ignoreWarning, bool remapColors, bool flipY) {
     auto* editorLayer = LevelEditorLayer::get();
     auto* editorUI = EditorUI::get();
     if (editorLayer->m_playbackMode != PlaybackMode::Not) {
@@ -371,10 +420,29 @@ DecorateResult decorateEditorLayout(bool ignoreWarning, bool remapColors) {
     std::size_t totalDupes = 0;
     const bool connectInterior = Mod::get()->getSettingValue<bool>("connect-interior-to-exterior");
 
+    std::optional<float> flipCenterY;
+    if (flipY && (wantBlocks || wantInterior)) {
+        float minY = std::numeric_limits<float>::max();
+        float maxY = std::numeric_limits<float>::lowest();
+        auto expandY = [&](const std::vector<SmartTarget>& list) {
+            for (const auto& t : list) {
+                minY = std::min(minY, t.pos.y);
+                maxY = std::max(maxY, t.pos.y);
+            }
+        };
+        if (wantBlocks) {
+            expandY(recognized);
+        }
+        if (wantInterior) {
+            expandY(interiorTargets);
+        }
+        flipCenterY = (minY + maxY) * 0.5f;
+    }
+
     if (wantBlocks) {
         const bool connectSlopes = Mod::get()->getSettingValue<bool>("connect-slopes-to-blocks");
         if (connectSlopes) {
-            const auto native = runNativePass(smartTemplate, hasSelection, recognized, true, priorUndo, !remapColors, false, connectInterior);
+            const auto native = runNativePass(smartTemplate, hasSelection, recognized, true, priorUndo, !remapColors, false, connectInterior, flipCenterY, &interiorTargets);
             if (!native.ok) {
                 restoreHistoryAndSelection(editorUI, priorUndo, priorRedo, selectedObjects);
                 return {};
@@ -395,7 +463,7 @@ DecorateResult decorateEditorLayout(bool ignoreWarning, bool remapColors) {
                 }
             }
             if (!blockTargets.empty()) {
-                const auto blockPass = runNativePass(smartTemplate, hasSelection, blockTargets, false, priorUndo, !remapColors, false, connectInterior);
+                const auto blockPass = runNativePass(smartTemplate, hasSelection, blockTargets, false, priorUndo, !remapColors, false, connectInterior, flipCenterY, &interiorTargets);
                 if (!blockPass.ok) {
                     restoreHistoryAndSelection(editorUI, priorUndo, priorRedo, selectedObjects);
                     return {};
@@ -408,7 +476,7 @@ DecorateResult decorateEditorLayout(bool ignoreWarning, bool remapColors) {
             }
             if (!slopeTargets.empty()) {
                 auto slopePrior = Ref(editorLayer->m_undoObjects->shallowCopy());
-                const auto slopePass = runNativePass(smartTemplate, hasSelection, slopeTargets, false, slopePrior, !remapColors, false, false);
+                const auto slopePass = runNativePass(smartTemplate, hasSelection, slopeTargets, false, slopePrior, !remapColors, false, false, flipCenterY);
                 if (!slopePass.ok) {
                     removeObjectsWithoutUndo(exteriorObjects);
                     restoreHistoryAndSelection(editorUI, priorUndo, priorRedo, selectedObjects);
@@ -425,7 +493,7 @@ DecorateResult decorateEditorLayout(bool ignoreWarning, bool remapColors) {
 
     if (wantInterior) {
         auto interiorPrior = Ref(editorLayer->m_undoObjects->shallowCopy());
-        const auto interiorPass = runNativePass(interiorTemplate, hasSelection, interiorTargets, connectInterior, interiorPrior, !remapColors, true, connectInterior);
+        const auto interiorPass = runNativePass(interiorTemplate, hasSelection, interiorTargets, connectInterior, interiorPrior, !remapColors, true, connectInterior, flipCenterY, &recognized);
         if (!interiorPass.ok) {
             removeObjectsWithoutUndo(exteriorObjects);
             restoreHistoryAndSelection(editorUI, priorUndo, priorRedo, selectedObjects);
