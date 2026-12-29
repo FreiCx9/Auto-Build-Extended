@@ -539,7 +539,7 @@ SetupSmartBlockLayer* AutoBuildPopup::createSmartBlockLayerFromSelection(CCArray
 void AutoBuildPopup::onOpenNativeAutoBuild(CCObject*) {
     auto selected = Ref(EditorUI::get()->getSelectedObjects());
     if (auto* layer = this->createSmartBlockLayerFromSelection(selected, false)) {
-        this->onClose(nullptr);
+        //this->onClose(nullptr);
         layer->show();
     }
 }
