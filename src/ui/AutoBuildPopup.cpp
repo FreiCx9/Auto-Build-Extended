@@ -198,45 +198,93 @@ void AutoBuildPopup::buildMainTab(const CCSize& panelSize) {
     primaryRow->setContentSize({cardWidth - 16.f, 40.f});
     primaryRow->setLayout(
         SimpleRowLayout::create()
-            ->setGap(16.f)
+            ->setGap(8.f)
     );
 
     primaryRow->addChild(this->makeIconButton(
         "icon-decorate.png"_spr,
         tr("decorate-layout").c_str(),
-        {162.f, 33.f},
+        {146.f, 33.f},
         "GJ_button_01.png",
         "decorate-layout-button"_spr,
         menu_selector(AutoBuildPopup::onDecorateLayout),
         0.46f
     ));
 
-    auto* remapGroup = CCMenu::create();
-    remapGroup->setContentSize({102.f, 34.f});
-    remapGroup->setLayout(SimpleRowLayout::create()->setGap(3.f));
+    auto* togglesCol = CCNode::create();
+    togglesCol->setID("decorate-toggles-col"_spr);
+    togglesCol->setContentSize({164.f, 38.f});
+    togglesCol->setLayout(SimpleColumnLayout::create()->setGap(4.f));
+
+    auto* remapRow = CCMenu::create();
+    remapRow->setContentSize({164.f, 17.f});
+    remapRow->setLayout(
+        SimpleRowLayout::create()
+            ->setGap(4.f)
+            ->setMainAxisAlignment(MainAxisAlignment::Start)
+    );
 
     auto* remapToggle = CCMenuItemToggler::createWithStandardSprites(
         this,
         menu_selector(AutoBuildPopup::onToggleRemapColors),
-        0.62f
+        0.46f
     );
     remapToggle->setID("remap-colors-toggle"_spr);
     remapToggle->toggle(Mod::get()->getSavedValue<bool>("remap-colors", false));
-    remapGroup->addChild(remapToggle);
+    remapRow->addChild(remapToggle);
 
+    /*
     if (auto* paintIcon = CCSprite::createWithSpriteFrameName("icon-remap.png"_spr)) {
-        paintIcon->setScale(21.f / std::max(1.f, paintIcon->getContentSize().height));
-        remapGroup->addChild(paintIcon);
+        paintIcon->setScale(15.f / std::max(1.f, paintIcon->getContentSize().height));
+        remapRow->addChild(paintIcon);
     }
+    */
 
     auto* remapLabel = CCLabelBMFont::create(tr("remap-colors").c_str(), "bigFont.fnt");
     remapLabel->setID("remap-colors-label"_spr);
-    remapLabel->setScale(0.32f);
-    remapLabel->setAlignment(kCCTextAlignmentLeft);
-    remapGroup->addChild(remapLabel);
-    remapGroup->updateLayout();
+    remapLabel->limitLabelWidth(136.f, 0.28f, 0.2f);
+    remapRow->addChild(remapLabel);
+    remapRow->updateLayout();
 
-    primaryRow->addChild(remapGroup);
+    auto* extraRow = CCMenu::create();
+    extraRow->setContentSize({164.f, 17.f});
+    extraRow->setLayout(
+        SimpleRowLayout::create()
+            ->setGap(8.f)
+            ->setMainAxisAlignment(MainAxisAlignment::Start)
+    );
+
+    auto* flipGroup = CCMenu::create();
+    flipGroup->setContentSize({66.f, 17.f});
+    flipGroup->setLayout(
+        SimpleRowLayout::create()
+            ->setGap(4.f)
+            ->setMainAxisAlignment(MainAxisAlignment::Start)
+    );
+
+    auto* flipToggle = CCMenuItemToggler::createWithStandardSprites(
+        this,
+        menu_selector(AutoBuildPopup::onToggleFlipY),
+        0.46f
+    );
+    flipToggle->setID("flip-y-toggle"_spr);
+    flipToggle->toggle(Mod::get()->getSavedValue<bool>("flip-y", false));
+    flipGroup->addChild(flipToggle);
+
+    auto* flipLabel = CCLabelBMFont::create(tr("flip-y").c_str(), "bigFont.fnt");
+    flipLabel->setID("flip-y-label"_spr);
+    flipLabel->limitLabelWidth(44.f, 0.28f, 0.2f);
+    flipGroup->addChild(flipLabel);
+    flipGroup->updateLayout();
+
+    extraRow->addChild(flipGroup);
+    extraRow->updateLayout();
+
+    togglesCol->addChild(remapRow);
+    togglesCol->addChild(extraRow);
+    togglesCol->updateLayout();
+
+    primaryRow->addChild(togglesCol);
     primaryRow->updateLayout();
     heroCard->addChildAtPosition(primaryRow, Anchor::Center, {0.f, 0.f});
 
@@ -359,7 +407,8 @@ void AutoBuildPopup::onSelectTemplatesTab(CCObject*) {
 
 void AutoBuildPopup::onDecorateLayout(CCObject*) {
     const bool remapColors = Mod::get()->getSavedValue<bool>("remap-colors", false);
-    const auto result = decorateEditorLayout(false, remapColors);
+    const bool flipY = Mod::get()->getSavedValue<bool>("flip-y", false);
+    const auto result = decorateEditorLayout(false, remapColors, flipY);
     if (result.decorated) {
         this->onClose(nullptr);
         return;
@@ -377,11 +426,11 @@ void AutoBuildPopup::onDecorateLayout(CCObject*) {
         tr("cancel").c_str(),
         tr("continue").c_str(),
         400.f,
-        [self, expectedEditor, remapColors](FLAlertLayer*, bool btn2) {
+        [self, expectedEditor, remapColors, flipY](FLAlertLayer*, bool btn2) {
             if (!btn2 || !self->getParent() || LevelEditorLayer::get() != expectedEditor.data()) {
                 return;
             }
-            if (decorateEditorLayout(true, remapColors).decorated) {
+            if (decorateEditorLayout(true, remapColors, flipY).decorated) {
                 self->onClose(nullptr);
             }
         },
@@ -398,6 +447,12 @@ void AutoBuildPopup::onToggleRemapColors(CCObject* sender) {
     if (!m_showingBuild) {
         this->refreshPreview();
     }
+}
+
+void AutoBuildPopup::onToggleFlipY(CCObject* sender) {
+    const bool enabled = !static_cast<CCMenuItemToggler*>(sender)->isToggled();
+    Mod::get()->setSavedValue("flip-y", enabled);
+    (void)Mod::get()->saveData();
 }
 
 void AutoBuildPopup::onPlaceSmartBlocks(CCObject*) {
