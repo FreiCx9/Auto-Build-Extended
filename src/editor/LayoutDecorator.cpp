@@ -43,6 +43,7 @@ struct NativePassResult {
 };
 
 void applySelection(EditorUI* editorUI, CCArray* objects) {
+    setSuppressStructureExpand(true);
     editorUI->deselectAll();
     const auto count = objects->count();
     if (count == 1) {
@@ -50,6 +51,7 @@ void applySelection(EditorUI* editorUI, CCArray* objects) {
     } else if (count > 1) {
         editorUI->selectObjects(objects, true);
     }
+    setSuppressStructureExpand(false);
 }
 
 void restoreHistoryAndSelection(
