@@ -42,6 +42,12 @@ void setInteriorSmartTemplate(int templateID);
 void clearInteriorTemplateIfMatches(int templateID);
 std::vector<SmartTarget> recognizeSmartTargets(cocos2d::CCArray* objects);
 SmartTarget flipSmartTargetY(const SmartTarget& target, float centerY);
+geode::Ref<cocos2d::CCArray> expandConnectedStructures(
+    cocos2d::CCArray* selected,
+    cocos2d::CCArray* allObjects
+);
+void setSuppressStructureExpand(bool suppress);
+bool isStructureExpandSuppressed();
 bool placeSmartBlocks();
 bool pasteTemplateBase();
 bool pasteActiveTemplate();

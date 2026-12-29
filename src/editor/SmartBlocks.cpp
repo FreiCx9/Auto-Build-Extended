@@ -474,6 +474,161 @@ SmartTarget flipSmartTargetY(const SmartTarget& target, float centerY) {
     return canonicalizeSmartTarget(target.smartID, pos, rot, target.flipX, !target.flipY);
 }
 
+Ref<CCArray> expandConnectedStructures(CCArray* selected, CCArray* allObjects) {
+    auto out = Ref(CCArray::create());
+    if (!selected || !allObjects) {
+        return out;
+    }
+
+    std::unordered_set<GameObject*> inOut;
+    inOut.reserve(selected->count() * 2 + 16);
+    for (auto* obj : CCArrayExt<GameObject*, false>(selected)) {
+        if (obj && inOut.insert(obj).second) {
+            out->addObject(obj);
+        }
+    }
+
+    struct LayoutNode {
+        GameObject* obj = nullptr;
+        cocos2d::CCPoint pos;
+        float hw = 15.f;
+        float hh = 15.f;
+    };
+
+    constexpr float kCellSize = 60.f;
+    auto cellKey = [](int cx, int cy) -> unsigned long long {
+        return (static_cast<unsigned long long>(cx) << 32) | static_cast<unsigned int>(cy);
+    };
+
+    std::vector<LayoutNode> nodes;
+    std::unordered_map<unsigned long long, std::vector<std::size_t>> grid;
+    std::vector<std::size_t> queue;
+    std::vector<GameObject*> spikes;
+
+    for (auto* obj : CCArrayExt<GameObject*, false>(allObjects)) {
+        if (!obj) {
+            continue;
+        }
+        const auto info = classifyLayoutTarget(obj);
+        if (!info) {
+            if (obj->m_objectType == GameObjectType::Hazard &&
+                !obj->m_isTrigger && !obj->m_isNoTouch &&
+                obj->m_width <= 31.f && obj->m_height <= 31.f &&
+                validFreeRotation(obj)) {
+                spikes.push_back(obj);
+            }
+            continue;
+        }
+        const auto [smartID, rot] = *info;
+        float hw = 15.f;
+        float hh = 15.f;
+        if (smartID == 2897) {
+            if (rot == 90 || rot == 270) {
+                hh = 30.f;
+            } else {
+                hw = 30.f;
+            }
+        }
+        const auto pos = obj->getPosition();
+        const std::size_t idx = nodes.size();
+        nodes.push_back({obj, pos, hw, hh});
+        grid[cellKey(cellCoord(pos.x, kCellSize), cellCoord(pos.y, kCellSize))].push_back(idx);
+        if (inOut.contains(obj)) {
+            queue.push_back(idx);
+        }
+    }
+
+    if (queue.empty()) {
+        return out;
+    }
+
+    std::vector<bool> visited(nodes.size(), false);
+    for (const auto idx : queue) {
+        visited[idx] = true;
+    }
+
+    auto touches = [](const LayoutNode& a, const LayoutNode& b) {
+        const float dx = std::abs(a.pos.x - b.pos.x);
+        const float dy = std::abs(a.pos.y - b.pos.y);
+        const float sx = a.hw + b.hw;
+        const float sy = a.hh + b.hh;
+        return (std::abs(dx - sx) <= 1.f && dy < sy - 1.f) ||
+            (std::abs(dy - sy) <= 1.f && dx < sx - 1.f) ||
+            (dx < sx - 1.f && dy < sy - 1.f);
+    };
+
+    for (std::size_t qi = 0; qi < queue.size(); ++qi) {
+        const auto& cur = nodes[queue[qi]];
+        const int cx = cellCoord(cur.pos.x, kCellSize);
+        const int cy = cellCoord(cur.pos.y, kCellSize);
+        for (int dy = -2; dy <= 2; ++dy) {
+            for (int dx = -2; dx <= 2; ++dx) {
+                const auto it = grid.find(cellKey(cx + dx, cy + dy));
+                if (it == grid.end()) {
+                    continue;
+                }
+                for (const auto otherIdx : it->second) {
+                    if (visited[otherIdx] || !touches(cur, nodes[otherIdx])) {
+                        continue;
+                    }
+                    visited[otherIdx] = true;
+                    queue.push_back(otherIdx);
+                    if (inOut.insert(nodes[otherIdx].obj).second) {
+                        out->addObject(nodes[otherIdx].obj);
+                    }
+                }
+            }
+        }
+    }
+
+    for (auto* spike : spikes) {
+        if (inOut.contains(spike)) {
+            continue;
+        }
+        const auto pos = spike->getPosition();
+        const int cx = cellCoord(pos.x, kCellSize);
+        const int cy = cellCoord(pos.y, kCellSize);
+        bool attached = false;
+        for (int dy = -1; dy <= 1 && !attached; ++dy) {
+            for (int dx = -1; dx <= 1 && !attached; ++dx) {
+                const auto it = grid.find(cellKey(cx + dx, cy + dy));
+                if (it == grid.end()) {
+                    continue;
+                }
+                for (const auto idx : it->second) {
+                    if (!visited[idx]) {
+                        continue;
+                    }
+                    const auto& n = nodes[idx];
+                    const float adx = std::abs(pos.x - n.pos.x);
+                    const float ady = std::abs(pos.y - n.pos.y);
+                    if ((adx <= n.hw + 1.f && ady <= n.hh + 16.f) ||
+                        (ady <= n.hh + 1.f && adx <= n.hw + 16.f)) {
+                        inOut.insert(spike);
+                        out->addObject(spike);
+                        attached = true;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    return out;
+}
+
+namespace {
+bool g_suppressStructureExpand = false;
+}
+
+void setSuppressStructureExpand(bool suppress) {
+    g_suppressStructureExpand = suppress;
+}
+
+bool isStructureExpandSuppressed() {
+    return g_suppressStructureExpand;
+}
+
 bool placeSmartBlocks() {
     auto* editorLayer = LevelEditorLayer::get();
     auto* editorUI = EditorUI::get();
