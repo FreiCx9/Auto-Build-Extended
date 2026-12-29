@@ -277,7 +277,31 @@ void AutoBuildPopup::buildMainTab(const CCSize& panelSize) {
     flipGroup->addChild(flipLabel);
     flipGroup->updateLayout();
 
+    auto* structGroup = CCMenu::create();
+    structGroup->setContentSize({90.f, 17.f});
+    structGroup->setLayout(
+        SimpleRowLayout::create()
+            ->setGap(4.f)
+            ->setMainAxisAlignment(MainAxisAlignment::Start)
+    );
+
+    auto* structToggle = CCMenuItemToggler::createWithStandardSprites(
+        this,
+        menu_selector(AutoBuildPopup::onToggleSelectStructures),
+        0.46f
+    );
+    structToggle->setID("select-structures-toggle"_spr);
+    structToggle->toggle(Mod::get()->getSavedValue<bool>("select-structures", false));
+    structGroup->addChild(structToggle);
+
+    auto* structLabel = CCLabelBMFont::create(tr("select-structures").c_str(), "bigFont.fnt");
+    structLabel->setID("select-structures-label"_spr);
+    structLabel->limitLabelWidth(68.f, 0.28f, 0.2f);
+    structGroup->addChild(structLabel);
+    structGroup->updateLayout();
+
     extraRow->addChild(flipGroup);
+    extraRow->addChild(structGroup);
     extraRow->updateLayout();
 
     togglesCol->addChild(remapRow);
@@ -453,6 +477,31 @@ void AutoBuildPopup::onToggleFlipY(CCObject* sender) {
     const bool enabled = !static_cast<CCMenuItemToggler*>(sender)->isToggled();
     Mod::get()->setSavedValue("flip-y", enabled);
     (void)Mod::get()->saveData();
+}
+
+void AutoBuildPopup::onToggleSelectStructures(CCObject* sender) {
+    const bool enabled = !static_cast<CCMenuItemToggler*>(sender)->isToggled();
+    Mod::get()->setSavedValue("select-structures", enabled);
+    (void)Mod::get()->saveData();
+    if (!enabled) {
+        return;
+    }
+    auto* editorLayer = LevelEditorLayer::get();
+    auto* editorUI = EditorUI::get();
+    if (!editorLayer || !editorUI || editorLayer->m_playbackMode != PlaybackMode::Not) {
+        return;
+    }
+    auto selected = Ref(editorUI->getSelectedObjects());
+    if (!selected || selected->count() == 0) {
+        return;
+    }
+    auto expanded = expandConnectedStructures(selected, editorLayer->m_objects);
+    if (expanded->count() > selected->count()) {
+        setSuppressStructureExpand(true);
+        editorUI->selectObjects(expanded, true);
+        editorUI->updateSelectionUI();
+        setSuppressStructureExpand(false);
+    }
 }
 
 void AutoBuildPopup::onPlaceSmartBlocks(CCObject*) {
