@@ -16,6 +16,7 @@
 #include <Geode/modify/SetupSmartTemplateLayer.hpp>
 #include <Geode/utils/cocos.hpp>
 
+#include <cmath>
 #include <unordered_set>
 #include <vector>
 
@@ -155,26 +156,55 @@ class $modify(AutoBuildMemoryEditorUI, EditorUI) {
     }
 
     void addObjectsToSmartTemplate(GJSmartTemplate* smartTemplate, CCArray* objects) {
-        constexpr std::size_t kBatchSize = 12;
         if (!smartTemplate || !objects) {
             EditorUI::addObjectsToSmartTemplate(smartTemplate, objects);
             return;
         }
 
-        std::vector<SmartGameObject*> allSmarts;
-        std::vector<SmartGameObject*> activeSmarts;
+        std::vector<SmartGameObject*> smarts;
         for (auto* obj : CCArrayExt<GameObject*, false>(objects)) {
-            if (!obj || obj->m_classType != GameObjectClassType::Smart) {
-                continue;
-            }
-            auto* smart = static_cast<SmartGameObject*>(obj);
-            allSmarts.push_back(smart);
-            if (!smart->m_referenceOnly) {
-                activeSmarts.push_back(smart);
+            if (obj && obj->m_classType == GameObjectClassType::Smart) {
+                smarts.push_back(static_cast<SmartGameObject*>(obj));
             }
         }
+        if (smarts.size() <= 1) {
+            EditorUI::addObjectsToSmartTemplate(smartTemplate, objects);
+            return;
+        }
 
-        if (activeSmarts.size() <= kBatchSize) {
+        auto extOf = [](SmartGameObject* obj) {
+            return obj->m_objectID == 2897 ? 31.f : 16.f;
+        };
+        auto connected = [&](SmartGameObject* a, SmartGameObject* b) {
+            if (a->m_linkedGroup > 0 && a->m_linkedGroup == b->m_linkedGroup) {
+                return true;
+            }
+            const auto pa = a->getPosition();
+            const auto pb = b->getPosition();
+            const float lim = extOf(a) + extOf(b) + 15.f;
+            return std::abs(pa.x - pb.x) <= lim && std::abs(pa.y - pb.y) <= lim;
+        };
+
+        std::vector<bool> visited(smarts.size(), false);
+        std::vector<std::vector<SmartGameObject*>> islands;
+        for (std::size_t i = 0; i < smarts.size(); ++i) {
+            if (visited[i]) {
+                continue;
+            }
+            visited[i] = true;
+            std::vector<SmartGameObject*> island{smarts[i]};
+            for (std::size_t q = 0; q < island.size(); ++q) {
+                for (std::size_t j = 0; j < smarts.size(); ++j) {
+                    if (!visited[j] && connected(island[q], smarts[j])) {
+                        visited[j] = true;
+                        island.push_back(smarts[j]);
+                    }
+                }
+            }
+            islands.push_back(std::move(island));
+        }
+
+        if (islands.size() <= 1) {
             EditorUI::addObjectsToSmartTemplate(smartTemplate, objects);
             return;
         }
@@ -182,32 +212,14 @@ class $modify(AutoBuildMemoryEditorUI, EditorUI) {
         Ref<GJSmartTemplate> keepTemplate = smartTemplate;
         Ref<CCArray> keepObjects = objects;
         auto* pool = CCPoolManager::sharedPoolManager();
-
-        for (auto* smart : activeSmarts) {
-            smart->m_referenceOnly = true;
-        }
-
-        for (std::size_t start = 0; start < activeSmarts.size(); start += kBatchSize) {
-            const auto end = std::min(activeSmarts.size(), start + kBatchSize);
-            for (std::size_t i = start; i < end; ++i) {
-                activeSmarts[i]->m_referenceOnly = false;
-            }
-
+        for (const auto& island : islands) {
             pool->push();
-            auto* batch = CCArray::createWithCapacity(static_cast<unsigned int>(allSmarts.size()));
-            for (auto* smart : allSmarts) {
+            auto* batch = CCArray::createWithCapacity(static_cast<unsigned int>(island.size()));
+            for (auto* smart : island) {
                 batch->addObject(smart);
             }
             EditorUI::addObjectsToSmartTemplate(keepTemplate, batch);
             pool->pop();
-
-            for (std::size_t i = start; i < end; ++i) {
-                activeSmarts[i]->m_referenceOnly = true;
-            }
-        }
-
-        for (auto* smart : activeSmarts) {
-            smart->m_referenceOnly = false;
         }
     }
 };
