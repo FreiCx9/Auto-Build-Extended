@@ -465,6 +465,19 @@ std::vector<SmartTarget> recognizeSmartTargets(CCArray* objects) {
     return out;
 }
 
+bool objectHasGroup(GameObject* obj, int groupID) {
+    if (!obj || groupID <= 0 || !obj->m_groups || obj->m_groupCount <= 0) {
+        return false;
+    }
+    const int count = std::min<int>(obj->m_groupCount, static_cast<int>(obj->m_groups->size()));
+    for (int i = 0; i < count; ++i) {
+        if ((*obj->m_groups)[i] == groupID) {
+            return true;
+        }
+    }
+    return false;
+}
+
 SmartTarget flipSmartTargetY(const SmartTarget& target, float centerY) {
     const cocos2d::CCPoint pos{target.pos.x, 2.f * centerY - target.pos.y};
     if (target.smartID == 2895) {

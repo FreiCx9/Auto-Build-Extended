@@ -360,7 +360,7 @@ NativePassResult runNativePass(
 
 }
 
-DecorateResult decorateEditorLayout(bool ignoreWarning, bool remapColors, bool flipY) {
+DecorateResult decorateEditorLayout(bool ignoreWarning, bool remapColors, bool flipY, int flipYGroup) {
     auto* editorLayer = LevelEditorLayer::get();
     auto* editorUI = EditorUI::get();
     if (editorLayer->m_playbackMode != PlaybackMode::Not) {
@@ -376,10 +376,29 @@ DecorateResult decorateEditorLayout(bool ignoreWarning, bool remapColors, bool f
     }
     auto* sourceObjects = hasSelection ? selectedObjects.data() : editorLayer->m_objects;
 
-    const auto recognized = recognizeSmartTargets(sourceObjects);
-    const auto interiorTargets = recognizeInteriorTargets(sourceObjects);
+    const bool useFlipGroup = !flipY && flipYGroup > 0;
+    Ref<CCArray> normalSources;
+    Ref<CCArray> flippedSources;
+    if (useFlipGroup) {
+        normalSources = CCArray::create();
+        flippedSources = CCArray::create();
+        for (auto* obj : CCArrayExt<GameObject*, false>(sourceObjects)) {
+            if (objectHasGroup(obj, flipYGroup)) {
+                flippedSources->addObject(obj);
+            } else {
+                normalSources->addObject(obj);
+            }
+        }
+    }
+
+    const auto normalRecognized = recognizeSmartTargets(useFlipGroup ? normalSources.data() : sourceObjects);
+    const auto normalInterior = recognizeInteriorTargets(useFlipGroup ? normalSources.data() : sourceObjects);
+    const auto flippedRecognized = useFlipGroup ? recognizeSmartTargets(flippedSources) : std::vector<SmartTarget>{};
+    const auto flippedInterior = useFlipGroup ? recognizeInteriorTargets(flippedSources) : std::vector<SmartTarget>{};
     auto extendedTargets = recognizeExtendedTargets(sourceObjects);
-    if (recognized.empty() && interiorTargets.empty() && extendedTargets.empty()) {
+    if (normalRecognized.empty() && flippedRecognized.empty() &&
+        normalInterior.empty() && flippedInterior.empty() &&
+        extendedTargets.empty()) {
         Notification::create(tr("no-compatible-layout"), NotificationIcon::Warning)->show();
         return {};
     }
@@ -391,15 +410,18 @@ DecorateResult decorateEditorLayout(bool ignoreWarning, bool remapColors, bool f
 
     auto* smartTemplate = GameLevelManager::get()->m_smartTemplate;
     auto* interiorTemplate = getInteriorSmartTemplate();
-    const bool wantBlocks = smartTemplate && smartTemplate->m_prefabArrays->count() > 0 && !recognized.empty();
-    const bool wantInterior = interiorTemplate && interiorTemplate->m_prefabArrays->count() > 0 && !interiorTargets.empty();
+    const bool hasSmartTpl = smartTemplate && smartTemplate->m_prefabArrays->count() > 0;
+    const bool hasInteriorTpl = interiorTemplate && interiorTemplate->m_prefabArrays->count() > 0;
+    const bool wantBlocks = hasSmartTpl && (!normalRecognized.empty() || !flippedRecognized.empty());
+    const bool wantInterior = hasInteriorTpl && (!normalInterior.empty() || !flippedInterior.empty());
     const bool wantExtended = !extendedTargets.empty();
     if (!wantBlocks && !wantInterior && !wantExtended) {
         Notification::create(tr("select-matching-template"), NotificationIcon::Warning)->show();
         return {};
     }
 
-    std::size_t targetCount = (wantBlocks ? recognized.size() : 0) + (wantInterior ? interiorTargets.size() : 0);
+    std::size_t targetCount = (wantBlocks ? normalRecognized.size() + flippedRecognized.size() : 0) +
+        (wantInterior ? normalInterior.size() + flippedInterior.size() : 0);
     for (const auto& target : extendedTargets) {
         targetCount += extendedCounts[static_cast<std::size_t>(target.type)];
     }
@@ -421,91 +443,104 @@ DecorateResult decorateEditorLayout(bool ignoreWarning, bool remapColors, bool f
     bool createdByNative = false;
     std::size_t totalDupes = 0;
     const bool connectInterior = Mod::get()->getSettingValue<bool>("connect-interior-to-exterior");
+    const bool connectSlopes = Mod::get()->getSettingValue<bool>("connect-slopes-to-blocks");
 
-    std::optional<float> flipCenterY;
-    if (flipY && (wantBlocks || wantInterior)) {
-        float minY = std::numeric_limits<float>::max();
-        float maxY = std::numeric_limits<float>::lowest();
-        auto expandY = [&](const std::vector<SmartTarget>& list) {
-            for (const auto& t : list) {
-                minY = std::min(minY, t.pos.y);
-                maxY = std::max(maxY, t.pos.y);
-            }
-        };
-        if (wantBlocks) {
-            expandY(recognized);
+    auto runGroupPasses = [&](const std::vector<SmartTarget>& blocks, const std::vector<SmartTarget>& interior, bool doFlip) -> bool {
+        const bool groupBlocks = hasSmartTpl && !blocks.empty();
+        const bool groupInterior = hasInteriorTpl && !interior.empty();
+        if (!groupBlocks && !groupInterior) {
+            return true;
         }
-        if (wantInterior) {
-            expandY(interiorTargets);
-        }
-        flipCenterY = (minY + maxY) * 0.5f;
-    }
 
-    if (wantBlocks) {
-        const bool connectSlopes = Mod::get()->getSettingValue<bool>("connect-slopes-to-blocks");
-        if (connectSlopes) {
-            const auto native = runNativePass(smartTemplate, hasSelection, recognized, true, priorUndo, !remapColors, false, connectInterior, flipCenterY, &interiorTargets);
-            if (!native.ok) {
-                restoreHistoryAndSelection(editorUI, priorUndo, priorRedo, selectedObjects);
-                return {};
+        std::optional<float> flipCenterY;
+        if (doFlip) {
+            float minY = std::numeric_limits<float>::max();
+            float maxY = std::numeric_limits<float>::lowest();
+            auto expandY = [&](const std::vector<SmartTarget>& list) {
+                for (const auto& t : list) {
+                    minY = std::min(minY, t.pos.y);
+                    maxY = std::max(maxY, t.pos.y);
+                }
+            };
+            if (groupBlocks) {
+                expandY(blocks);
             }
-            if (native.undo) {
-                exteriorObjects->addObjectsFromArray(native.undo->m_objects);
+            if (groupInterior) {
+                expandY(interior);
+            }
+            flipCenterY = (minY + maxY) * 0.5f;
+        }
+
+        if (groupBlocks) {
+            if (connectSlopes) {
+                auto passPrior = Ref(editorLayer->m_undoObjects->shallowCopy());
+                const auto native = runNativePass(smartTemplate, hasSelection, blocks, true, passPrior, !remapColors, false, connectInterior, flipCenterY, &interior);
+                if (!native.ok) {
+                    return false;
+                }
+                if (native.undo) {
+                    exteriorObjects->addObjectsFromArray(native.undo->m_objects);
+                    createdByNative = true;
+                }
+                totalDupes += native.dupes;
+            } else {
+                std::vector<SmartTarget> blockTargets;
+                std::vector<SmartTarget> slopeTargets;
+                for (const auto& t : blocks) {
+                    if (t.smartID == 2895) {
+                        blockTargets.push_back(t);
+                    } else {
+                        slopeTargets.push_back(t);
+                    }
+                }
+                if (!blockTargets.empty()) {
+                    auto passPrior = Ref(editorLayer->m_undoObjects->shallowCopy());
+                    const auto blockPass = runNativePass(smartTemplate, hasSelection, blockTargets, false, passPrior, !remapColors, false, connectInterior, flipCenterY, &interior);
+                    if (!blockPass.ok) {
+                        return false;
+                    }
+                    if (blockPass.undo) {
+                        exteriorObjects->addObjectsFromArray(blockPass.undo->m_objects);
+                        createdByNative = true;
+                    }
+                    totalDupes += blockPass.dupes;
+                }
+                if (!slopeTargets.empty()) {
+                    auto passPrior = Ref(editorLayer->m_undoObjects->shallowCopy());
+                    const auto slopePass = runNativePass(smartTemplate, hasSelection, slopeTargets, false, passPrior, !remapColors, false, false, flipCenterY);
+                    if (!slopePass.ok) {
+                        return false;
+                    }
+                    if (slopePass.undo) {
+                        exteriorObjects->addObjectsFromArray(slopePass.undo->m_objects);
+                        createdByNative = true;
+                    }
+                    totalDupes += slopePass.dupes;
+                }
+            }
+        }
+
+        if (groupInterior) {
+            auto passPrior = Ref(editorLayer->m_undoObjects->shallowCopy());
+            const auto interiorPass = runNativePass(interiorTemplate, hasSelection, interior, connectInterior, passPrior, !remapColors, true, connectInterior, flipCenterY, &blocks);
+            if (!interiorPass.ok) {
+                return false;
+            }
+            if (interiorPass.undo) {
+                interiorObjects->addObjectsFromArray(interiorPass.undo->m_objects);
                 createdByNative = true;
             }
-            totalDupes += native.dupes;
-        } else {
-            std::vector<SmartTarget> blockTargets;
-            std::vector<SmartTarget> slopeTargets;
-            for (const auto& t : recognized) {
-                if (t.smartID == 2895) {
-                    blockTargets.push_back(t);
-                } else {
-                    slopeTargets.push_back(t);
-                }
-            }
-            if (!blockTargets.empty()) {
-                const auto blockPass = runNativePass(smartTemplate, hasSelection, blockTargets, false, priorUndo, !remapColors, false, connectInterior, flipCenterY, &interiorTargets);
-                if (!blockPass.ok) {
-                    restoreHistoryAndSelection(editorUI, priorUndo, priorRedo, selectedObjects);
-                    return {};
-                }
-                if (blockPass.undo) {
-                    exteriorObjects->addObjectsFromArray(blockPass.undo->m_objects);
-                    createdByNative = true;
-                }
-                totalDupes += blockPass.dupes;
-            }
-            if (!slopeTargets.empty()) {
-                auto slopePrior = Ref(editorLayer->m_undoObjects->shallowCopy());
-                const auto slopePass = runNativePass(smartTemplate, hasSelection, slopeTargets, false, slopePrior, !remapColors, false, false, flipCenterY);
-                if (!slopePass.ok) {
-                    removeObjectsWithoutUndo(exteriorObjects);
-                    restoreHistoryAndSelection(editorUI, priorUndo, priorRedo, selectedObjects);
-                    return {};
-                }
-                if (slopePass.undo) {
-                    exteriorObjects->addObjectsFromArray(slopePass.undo->m_objects);
-                    createdByNative = true;
-                }
-                totalDupes += slopePass.dupes;
-            }
+            totalDupes += interiorPass.dupes;
         }
-    }
+        return true;
+    };
 
-    if (wantInterior) {
-        auto interiorPrior = Ref(editorLayer->m_undoObjects->shallowCopy());
-        const auto interiorPass = runNativePass(interiorTemplate, hasSelection, interiorTargets, connectInterior, interiorPrior, !remapColors, true, connectInterior, flipCenterY, &recognized);
-        if (!interiorPass.ok) {
-            removeObjectsWithoutUndo(exteriorObjects);
-            restoreHistoryAndSelection(editorUI, priorUndo, priorRedo, selectedObjects);
-            return {};
-        }
-        if (interiorPass.undo) {
-            interiorObjects->addObjectsFromArray(interiorPass.undo->m_objects);
-            createdByNative = true;
-        }
-        totalDupes += interiorPass.dupes;
+    if (!runGroupPasses(normalRecognized, normalInterior, flipY) ||
+        !runGroupPasses(flippedRecognized, flippedInterior, true)) {
+        removeObjectsWithoutUndo(exteriorObjects);
+        removeObjectsWithoutUndo(interiorObjects);
+        restoreHistoryAndSelection(editorUI, priorUndo, priorRedo, selectedObjects);
+        return {};
     }
 
     if (wantExtended) {

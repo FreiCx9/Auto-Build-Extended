@@ -41,6 +41,7 @@ GJSmartTemplate* getInteriorSmartTemplate();
 void setInteriorSmartTemplate(int templateID);
 void clearInteriorTemplateIfMatches(int templateID);
 std::vector<SmartTarget> recognizeSmartTargets(cocos2d::CCArray* objects);
+bool objectHasGroup(GameObject* obj, int groupID);
 SmartTarget flipSmartTargetY(const SmartTarget& target, float centerY);
 geode::Ref<cocos2d::CCArray> expandConnectedStructures(
     cocos2d::CCArray* selected,
