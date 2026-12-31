@@ -376,7 +376,7 @@ DecorateResult decorateEditorLayout(bool ignoreWarning, bool remapColors, bool f
     }
     auto* sourceObjects = hasSelection ? selectedObjects.data() : editorLayer->m_objects;
 
-    const bool useFlipGroup = !flipY && flipYGroup > 0;
+    const bool useFlipGroup = flipY && flipYGroup > 0;
     Ref<CCArray> normalSources;
     Ref<CCArray> flippedSources;
     if (useFlipGroup) {
@@ -535,7 +535,7 @@ DecorateResult decorateEditorLayout(bool ignoreWarning, bool remapColors, bool f
         return true;
     };
 
-    if (!runGroupPasses(normalRecognized, normalInterior, flipY) ||
+    if (!runGroupPasses(normalRecognized, normalInterior, flipY && !useFlipGroup) ||
         !runGroupPasses(flippedRecognized, flippedInterior, true)) {
         removeObjectsWithoutUndo(exteriorObjects);
         removeObjectsWithoutUndo(interiorObjects);

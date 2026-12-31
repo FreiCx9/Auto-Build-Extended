@@ -35,6 +35,8 @@ protected:
     cocos2d::CCLabelBMFont* m_previewTypeLabel = nullptr;
     CCMenuItemSpriteExtra* m_prevDesignBtn = nullptr;
     CCMenuItemSpriteExtra* m_nextDesignBtn = nullptr;
+    geode::CircleButtonSprite* m_flipGroupBg = nullptr;
+    cocos2d::CCLabelBMFont* m_flipGroupLabel = nullptr;
     std::vector<PreviewDesign> m_previewDesigns;
     std::size_t m_previewIndex = 0;
     bool m_previewDirty = true;
@@ -50,6 +52,7 @@ protected:
     void updateTemplateRowStyles();
     void refreshActiveTemplate();
     void refreshInteriorIndicator();
+    void refreshFlipGroupButton();
     void refreshPreview();
 
     SetupSmartBlockLayer* createSmartBlockLayerFromSelection(cocos2d::CCArray* selected, bool requireSmartObjects);
@@ -76,6 +79,7 @@ protected:
     void onDecorateLayout(cocos2d::CCObject*);
     void onToggleRemapColors(cocos2d::CCObject* sender);
     void onToggleFlipY(cocos2d::CCObject* sender);
+    void onEditFlipGroup(cocos2d::CCObject*);
     void onToggleSelectStructures(cocos2d::CCObject* sender);
     void onPlaceSmartBlocks(cocos2d::CCObject*);
     void onPasteTemplateBase(cocos2d::CCObject*);

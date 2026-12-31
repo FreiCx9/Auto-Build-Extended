@@ -11,9 +11,13 @@
 #include <Geode/loader/Mod.hpp>
 #include <Geode/loader/SettingV3.hpp>
 #include <Geode/ui/GeodeUI.hpp>
+#include <Geode/ui/TextInput.hpp>
 #include <Geode/utils/cocos.hpp>
+#include <Geode/utils/general.hpp>
+#include <fmt/format.h>
 
 #include <algorithm>
+#include <functional>
 
 using namespace geode::prelude;
 using namespace autobuild;
@@ -21,6 +25,80 @@ using namespace autobuild;
 namespace {
 constexpr CCSize kPanelSize{356.f, 182.f};
 constexpr CCPoint kPanelOffset{0.f, -14.f};
+
+class FlipGroupPopup final : public geode::Popup {
+protected:
+    TextInput* m_input = nullptr;
+    std::function<void(int)> m_onConfirm;
+
+    bool init(int currentGroup, std::function<void(int)> onConfirm) {
+        if (!Popup::init(240.f, 145.f)) {
+            return false;
+        }
+        m_onConfirm = std::move(onConfirm);
+        this->setTitle(tr("flip-group-title"));
+
+        auto* hint = CCLabelBMFont::create(tr("flip-group-hint").c_str(), "chatFont.fnt");
+        hint->setScale(0.62f);
+        m_mainLayer->addChildAtPosition(hint, Anchor::Center, {0.f, 24.f});
+
+        m_input = TextInput::create(140.f, "0");
+        m_input->setMaxCharCount(4);
+        m_input->setCommonFilter(CommonFilter::Uint);
+        if (currentGroup > 0) {
+            m_input->setString(std::to_string(currentGroup));
+        }
+        m_mainLayer->addChildAtPosition(m_input, Anchor::Center, {0.f, -2.f});
+
+        auto* menu = CCMenu::create();
+        menu->setContentSize({190.f, 32.f});
+        menu->setLayout(SimpleRowLayout::create()->setGap(12.f));
+
+        auto* clearSprite = ButtonSprite::create(tr("clear").c_str(), 76, true, "goldFont.fnt", "GJ_button_06.png", 0.f, 1.f);
+        clearSprite->setScale(0.7f);
+        menu->addChild(CCMenuItemSpriteExtra::create(clearSprite, this, menu_selector(FlipGroupPopup::onClear)));
+
+        auto* saveSprite = ButtonSprite::create(tr("save").c_str(), 76, true, "goldFont.fnt", "GJ_button_01.png", 0.f, 1.f);
+        saveSprite->setScale(0.7f);
+        menu->addChild(CCMenuItemSpriteExtra::create(saveSprite, this, menu_selector(FlipGroupPopup::onSave)));
+
+        menu->updateLayout();
+        m_mainLayer->addChildAtPosition(menu, Anchor::Bottom, {0.f, 22.f});
+        return true;
+    }
+
+    void finish(int group) {
+        auto cb = std::move(m_onConfirm);
+        this->onClose(nullptr);
+        if (cb) {
+            cb(group);
+        }
+    }
+
+    void onClear(CCObject*) {
+        this->finish(0);
+    }
+
+    void onSave(CCObject*) {
+        const std::string text = m_input->getString();
+        int group = 0;
+        if (!text.empty()) {
+            group = std::clamp(geode::utils::numFromString<int>(text).unwrapOr(0), 0, 9999);
+        }
+        this->finish(group);
+    }
+
+public:
+    static FlipGroupPopup* create(int currentGroup, std::function<void(int)> onConfirm) {
+        auto* ret = new FlipGroupPopup();
+        if (ret->init(currentGroup, std::move(onConfirm))) {
+            ret->autorelease();
+            return ret;
+        }
+        delete ret;
+        return nullptr;
+    }
+};
 }
 
 bool AutoBuildPopup::init() {
@@ -83,6 +161,8 @@ void AutoBuildPopup::rebuildPopupContent() {
 
     m_prevDesignBtn = nullptr;
     m_nextDesignBtn = nullptr;
+    m_flipGroupBg = nullptr;
+    m_flipGroupLabel = nullptr;
 
     auto* tabMenu = CCMenu::create();
     tabMenu->setID("tabs-menu"_spr);
@@ -204,7 +284,7 @@ void AutoBuildPopup::buildMainTab(const CCSize& panelSize) {
     primaryRow->addChild(this->makeIconButton(
         "icon-decorate.png"_spr,
         tr("decorate-layout").c_str(),
-        {146.f, 33.f},
+        {142.f, 33.f},
         "GJ_button_01.png",
         "decorate-layout-button"_spr,
         menu_selector(AutoBuildPopup::onDecorateLayout),
@@ -213,25 +293,20 @@ void AutoBuildPopup::buildMainTab(const CCSize& panelSize) {
 
     auto* togglesCol = CCNode::create();
     togglesCol->setID("decorate-toggles-col"_spr);
-    togglesCol->setContentSize({164.f, 38.f});
-    togglesCol->setLayout(SimpleColumnLayout::create()->setGap(4.f));
+    togglesCol->setContentSize({170.f, 38.f});
+    togglesCol->setLayout(SimpleColumnLayout::create()->setGap(6.f));
 
     auto* remapRow = CCMenu::create();
-    remapRow->setContentSize({164.f, 17.f});
-    remapRow->setLayout(
-        SimpleRowLayout::create()
-            ->setGap(4.f)
-            ->setMainAxisAlignment(MainAxisAlignment::Start)
-    );
+    remapRow->setContentSize({170.f, 16.f});
 
     auto* remapToggle = CCMenuItemToggler::createWithStandardSprites(
         this,
         menu_selector(AutoBuildPopup::onToggleRemapColors),
-        0.46f
+        0.44f
     );
     remapToggle->setID("remap-colors-toggle"_spr);
     remapToggle->toggle(Mod::get()->getSavedValue<bool>("remap-colors", false));
-    remapRow->addChild(remapToggle);
+    remapRow->addChildAtPosition(remapToggle, Anchor::Left, {8.f, 0.f});
 
     /*
     if (auto* paintIcon = CCSprite::createWithSpriteFrameName("icon-remap.png"_spr)) {
@@ -242,67 +317,55 @@ void AutoBuildPopup::buildMainTab(const CCSize& panelSize) {
 
     auto* remapLabel = CCLabelBMFont::create(tr("remap-colors").c_str(), "bigFont.fnt");
     remapLabel->setID("remap-colors-label"_spr);
-    remapLabel->limitLabelWidth(136.f, 0.28f, 0.2f);
-    remapRow->addChild(remapLabel);
-    remapRow->updateLayout();
+    remapLabel->limitLabelWidth(145.f, 0.24f, 0.18f);
+    remapLabel->setAnchorPoint({0.f, 0.5f});
+    remapRow->addChildAtPosition(remapLabel, Anchor::Left, {20.f, 0.f});
 
     auto* extraRow = CCMenu::create();
-    extraRow->setContentSize({164.f, 17.f});
-    extraRow->setLayout(
-        SimpleRowLayout::create()
-            ->setGap(8.f)
-            ->setMainAxisAlignment(MainAxisAlignment::Start)
-    );
-
-    auto* flipGroup = CCMenu::create();
-    flipGroup->setContentSize({66.f, 17.f});
-    flipGroup->setLayout(
-        SimpleRowLayout::create()
-            ->setGap(4.f)
-            ->setMainAxisAlignment(MainAxisAlignment::Start)
-    );
+    extraRow->setContentSize({170.f, 16.f});
 
     auto* flipToggle = CCMenuItemToggler::createWithStandardSprites(
         this,
         menu_selector(AutoBuildPopup::onToggleFlipY),
-        0.46f
+        0.44f
     );
     flipToggle->setID("flip-y-toggle"_spr);
     flipToggle->toggle(Mod::get()->getSavedValue<bool>("flip-y", false));
-    flipGroup->addChild(flipToggle);
+    extraRow->addChildAtPosition(flipToggle, Anchor::Left, {8.f, 0.f});
 
     auto* flipLabel = CCLabelBMFont::create(tr("flip-y").c_str(), "bigFont.fnt");
     flipLabel->setID("flip-y-label"_spr);
-    flipLabel->limitLabelWidth(44.f, 0.28f, 0.2f);
-    flipGroup->addChild(flipLabel);
-    flipGroup->updateLayout();
+    flipLabel->limitLabelWidth(46.f, 0.24f, 0.18f);
+    flipLabel->setAnchorPoint({0.f, 0.5f});
+    extraRow->addChildAtPosition(flipLabel, Anchor::Left, {20.f, 0.f});
 
-    auto* structGroup = CCMenu::create();
-    structGroup->setContentSize({90.f, 17.f});
-    structGroup->setLayout(
-        SimpleRowLayout::create()
-            ->setGap(4.f)
-            ->setMainAxisAlignment(MainAxisAlignment::Start)
+    m_flipGroupLabel = CCLabelBMFont::create("+", "bigFont.fnt");
+    m_flipGroupBg = CircleButtonSprite::create(m_flipGroupLabel, CircleBaseColor::Green, CircleBaseSize::Tiny);
+    m_flipGroupBg->setScale(15.f / std::max(1.f, m_flipGroupBg->getContentSize().height));
+    auto* flipGroupBtn = CCMenuItemSpriteExtra::create(
+        m_flipGroupBg,
+        this,
+        menu_selector(AutoBuildPopup::onEditFlipGroup)
     );
+    flipGroupBtn->setID("flip-y-group-button"_spr);
+    const float plusX = 20.f + flipLabel->getScaledContentSize().width + 11.f;
+    extraRow->addChildAtPosition(flipGroupBtn, Anchor::Left, {plusX, 0.f});
 
+    const float structX = std::max(86.f, plusX + 18.f);
     auto* structToggle = CCMenuItemToggler::createWithStandardSprites(
         this,
         menu_selector(AutoBuildPopup::onToggleSelectStructures),
-        0.46f
+        0.44f
     );
     structToggle->setID("select-structures-toggle"_spr);
     structToggle->toggle(Mod::get()->getSavedValue<bool>("select-structures", false));
-    structGroup->addChild(structToggle);
+    extraRow->addChildAtPosition(structToggle, Anchor::Left, {structX, 0.f});
 
     auto* structLabel = CCLabelBMFont::create(tr("select-structures").c_str(), "bigFont.fnt");
     structLabel->setID("select-structures-label"_spr);
-    structLabel->limitLabelWidth(68.f, 0.28f, 0.2f);
-    structGroup->addChild(structLabel);
-    structGroup->updateLayout();
-
-    extraRow->addChild(flipGroup);
-    extraRow->addChild(structGroup);
-    extraRow->updateLayout();
+    structLabel->limitLabelWidth(170.f - (structX + 12.f), 0.24f, 0.18f);
+    structLabel->setAnchorPoint({0.f, 0.5f});
+    extraRow->addChildAtPosition(structLabel, Anchor::Left, {structX + 12.f, 0.f});
 
     togglesCol->addChild(remapRow);
     togglesCol->addChild(extraRow);
@@ -363,6 +426,8 @@ void AutoBuildPopup::buildMainTab(const CCSize& panelSize) {
     ));
     row2->updateLayout();
     m_buildTab->addChildAtPosition(row2, Anchor::Bottom, {0.f, 18.f});
+
+    this->refreshFlipGroupButton();
 }
 
 void AutoBuildPopup::switchTab(bool showBuild) {
@@ -432,7 +497,8 @@ void AutoBuildPopup::onSelectTemplatesTab(CCObject*) {
 void AutoBuildPopup::onDecorateLayout(CCObject*) {
     const bool remapColors = Mod::get()->getSavedValue<bool>("remap-colors", false);
     const bool flipY = Mod::get()->getSavedValue<bool>("flip-y", false);
-    const auto result = decorateEditorLayout(false, remapColors, flipY);
+    const int flipYGroup = Mod::get()->getSavedValue<int>("flip-y-group", 0);
+    const auto result = decorateEditorLayout(false, remapColors, flipY, flipYGroup);
     if (result.decorated) {
         this->onClose(nullptr);
         return;
@@ -450,17 +516,46 @@ void AutoBuildPopup::onDecorateLayout(CCObject*) {
         tr("cancel").c_str(),
         tr("continue").c_str(),
         400.f,
-        [self, expectedEditor, remapColors, flipY](FLAlertLayer*, bool btn2) {
+        [self, expectedEditor, remapColors, flipY, flipYGroup](FLAlertLayer*, bool btn2) {
             if (!btn2 || !self->getParent() || LevelEditorLayer::get() != expectedEditor.data()) {
                 return;
             }
-            if (decorateEditorLayout(true, remapColors, flipY).decorated) {
+            if (decorateEditorLayout(true, remapColors, flipY, flipYGroup).decorated) {
                 self->onClose(nullptr);
             }
         },
         true,
         true
     );
+}
+
+void AutoBuildPopup::refreshFlipGroupButton() {
+    if (!m_flipGroupBg || !m_flipGroupLabel) {
+        return;
+    }
+    const int group = Mod::get()->getSavedValue<int>("flip-y-group", 0);
+    const float maxLabelWidth = m_flipGroupBg->getContentSize().width * 0.72f;
+    if (group > 0) {
+        m_flipGroupLabel->setString(fmt::format("G{}", group).c_str());
+        m_flipGroupLabel->limitLabelWidth(maxLabelWidth, 0.45f, 0.2f);
+        m_flipGroupBg->setTopOffset({0.f, 0.5f});
+    } else {
+        m_flipGroupLabel->setString("+");
+        m_flipGroupLabel->setScale(0.58f);
+        m_flipGroupBg->setTopOffset({0.f, 2.f});
+    }
+}
+
+void AutoBuildPopup::onEditFlipGroup(CCObject*) {
+    WeakRef<AutoBuildPopup> self = this;
+    const int currentGroup = Mod::get()->getSavedValue<int>("flip-y-group", 0);
+    FlipGroupPopup::create(currentGroup, [self](int group) {
+        Mod::get()->setSavedValue("flip-y-group", group);
+        (void)Mod::get()->saveData();
+        if (auto popup = self.lock(); popup && popup->getParent()) {
+            popup->refreshFlipGroupButton();
+        }
+    })->show();
 }
 
 void AutoBuildPopup::onToggleRemapColors(CCObject* sender) {
